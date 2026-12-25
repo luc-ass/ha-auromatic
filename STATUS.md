@@ -2003,8 +2003,9 @@ ohne HA-Installation.
      Ort zu prüfen
 
 21. **Fünf weitere Werte der Therme, und was der Bus von selbst liefert.**
-   Angestoßen aus `~/Projects/ha-organisation` am 2026-12-25. Eingebaut, an
-   der Anlage noch nicht installiert:
+   Angestoßen aus `~/Projects/ha-organisation` am 2026-12-25, umgesetzt in
+   0.3.8b3 und am selben Abend installiert. Gemessen kommt ein Messwert alle
+   130 s (elf Minuten nach dem Neustart), vorher 185 s:
 
    | Entität | ebusd | Abruf |
    |---|---|---|
@@ -2062,8 +2063,15 @@ ohne HA-Installation.
    nachweislich (57,8 → 64,7 °C bei Soll 63), am 2026-11-18 bei 47,2 °C und
    Soll 50 aber nicht. Vermutung, nicht geprüft: der Regler lädt auch auf
    Befehl erst unterhalb der Hysterese von 5 K, hier also unter 45 °C. Die
-   Morgenladung läuft in Home Assistant über das Warmwassersoll. Nach der
-   Installation die sieben verwaisten Einträge in Home Assistant löschen.
+   Morgenladung läuft in Home Assistant über das Warmwassersoll. Die
+   sieben verwaisten Einträge in Home Assistant sind gelöscht.
+
+   **Weitere mitgehörte Telegramme** ohne Definition in ebusd sind gedeutet
+   (`~/Projects/ha-organisation/docs/heizung.md`, „Unbekannte Telegramme"):
+   Speicherladung läuft, Ladefenster, Betriebsart und Vorlaufsoll des
+   Heizkreises. Seit dem 2026-12-25 läuft ebusd mit `--enabledefine`, die
+   Definitionen liegen zum Test nur in seinem Speicher. Für den Einbau müsste
+   die Integration sie nach jedem Neustart von ebusd selbst wieder anlegen.
 
    **Noch am Gerät zu prüfen:** ob `mc Mode` und `hwc Mode` direkt nach dem
    Umschalten schon die neue Betriebsart zeigen. Sonst springt die Auswahl
