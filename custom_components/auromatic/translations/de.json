@@ -227,6 +227,9 @@
       },
       "frost_protection": {
         "name": "Frostschutz"
+      },
+      "storage_loading": {
+        "name": "Speicherladung"
       }
     },
     "select": {

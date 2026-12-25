@@ -84,8 +84,8 @@ und der Solarertrag steht beim Solar, obwohl ihn das Bedienteil zählt.
 | `bai` | 0x08 | Kessel | Wasserdruck, Flamme, Vorlauf und Rücklauf, Heizungspumpe, Wärmeanforderung des Reglers, Modulationssollwert, Restsperrzeit, wirksamer Vorlaufsollwert, Drehknopf Heizung, Gebläsedrehzahl, Brennerlaufzeit Warmwasser, Störung und jüngster Eintrag im Fehlerspeicher, Betriebsstunden und Schaltspiele, Einstellwerte d.0/d.1/d.2/d.18/d.19 |
 | `ui` | 0x15 | Bedienteil | Raumfühler Heizungsraum |
 | `cc` | 0x23 | Zirkulation | Betriebsart der Zirkulationspumpe, Pumpenzustand |
-| `hwc` | 0x25 | Warmwasser | `water_heater` mit Speichertemperatur, Sollwert, Betriebsart |
-| `hc` | 0x26 | Heizkreis | Betriebsart, Raumsollwerte, Heizkurve, Vorlaufsollwert, Pumpe |
+| `hwc` | 0x25 | Warmwasser | `water_heater` mit Speichertemperatur, Sollwert, Betriebsart; Speicherladung |
+| `hc` | 0x26 | Heizkreis | Betriebsart, Raumsollwerte, Heizkurve, Vorlaufsollwert |
 | `mc` | 0x50 | Fußbodenheizung | Betriebsart, Raumsollwerte, Heizkurve, Vorlauftemperatur, Mischer, Pumpe |
 | `sc` | 0xec | Solar | Kollektor- und Speicherfühler, Solarertrag, Pumpenlaufzeit, Ventil Heizungsunterstützung (MA), Schaltdifferenzen, Schutz- und Auslegungswerte |
 

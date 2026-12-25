@@ -62,6 +62,12 @@ def _mixer_pump_on(raw: str) -> bool:
     return len(parts) > 2 and parts[2].strip() == "on"
 
 
+def _storage_loading(raw: str) -> bool:
+    """`hwc Status` Feld 2: Speicherladung durch die Therme."""
+    parts = raw.split(";")
+    return len(parts) > 1 and parts[1].strip() == "on"
+
+
 def _has_error(raw: str) -> bool:
     """Der Fehlerspeicher führt fünf Codes. '-;-;-;-;-' heißt störungsfrei.
 
@@ -130,17 +136,8 @@ BINARY_SENSORS: tuple[AuromaticBinaryDescription, ...] = (
         device_class=BinarySensorDeviceClass.PROBLEM, is_on_fn=_has_error,
     ),
     AuromaticBinaryDescription(
-        # Der Pumpenausgang HK1-P des Reglers. `bai_pump` ist nur die Pumpe
-        # in der Therme; ob der Kellerkreis Wasser bekommt, steht hier.
-        # `bai ExtWP` (d.11, "ext. Heizungspumpe") meldet denselben Zustand
-        # aus Sicht der Therme und bleibt deshalb draußen -- ein Platz in der
-        # Warteschlange für dieselbe Aussage wäre einer zu viel.
-        key="pump", translation_key="circuit_pump", circuit="hc",
-        message="Hc1PumpPort", device_class=BinarySensorDeviceClass.RUNNING,
-    ),
-    AuromaticBinaryDescription(
-        # Das Gegenstück im Mischerkreis: Ausgang HK2-P, die Pumpe der
-        # Fußbodenheizung. Aus derselben Nachricht wie der Mischerbefehl in
+        # Der Ausgang HK2-P, die Pumpe der Fußbodenheizung. Das Gegenstück
+        # HK1-P ist an dieser Anlage nicht belegt und hat keine Entität. Aus derselben Nachricht wie der Mischerbefehl in
         # sensor.py, also ohne weiteren Platz in der Warteschlange.
         key="pump", translation_key="circuit_pump", circuit="mc",
         message="Status0a", device_class=BinarySensorDeviceClass.RUNNING,
@@ -149,6 +146,14 @@ BINARY_SENSORS: tuple[AuromaticBinaryDescription, ...] = (
     AuromaticBinaryDescription(
         key="pump", circuit="sc", message="SolCollPumpED1",
         device_class=BinarySensorDeviceClass.RUNNING, is_on_fn=_is_running,
+    ),
+    AuromaticBinaryDescription(
+        # `hwc Status` Feld 2: `on`, solange die Therme den Speicher lädt. Am
+        # 2026-12-24/25 über sieben Ladungen verglichen, 10 s bis 2,5 min vor
+        # dem Systemzustand `waterduringheat`. Solarladung zeigt es nicht.
+        # Mitgehört (READ_HEARD), kostet also keine Abfrage.
+        key="storage_loading", circuit="hwc", message="Status",
+        device_class=BinarySensorDeviceClass.RUNNING, is_on_fn=_storage_loading,
     ),
     AuromaticBinaryDescription(
         # Der Zustand des ZP-Ausgangs. Er steht im Warmwasserkreis, gehört aber

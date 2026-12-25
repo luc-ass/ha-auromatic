@@ -32,9 +32,9 @@ Daraus die drei Stufen unten:
 * `POLL_SETTING` (9) -- Sollwerte, Konfiguration und Zählerstände. Sie ändern
   sich selten, und niemand wartet auf sie.
 
-Mit 20 Registern auf 1, 4 auf 3 und 35 auf 9 ergeben sich 25,22 Anteile:
-ein Messwert kommt rund alle 2,5 Minuten an die Reihe, ein Bedienelement
-alle 7,6, ein Sollwert alle 22,8 -- bei unveränderter Buslast gegenüber den 156
+Mit 16 Registern auf 1, 6 auf 3 und 36 auf 9 ergeben sich 22,00 Anteile:
+bei `--pollinterval=3` (real 4 s) kommt ein Messwert rund alle 88 Sekunden an die
+Reihe, bei der Voreinstellung (real 6 s) alle 132 -- bei unveränderter Buslast gegenüber den 156
 Nachrichten von vorher.
 
 Nachgemessen an einem vollen Tag (2026-09-02, 16 h Laufzeit, damals noch
@@ -85,7 +85,12 @@ noch für den Fühlerstatus auf Stufe 9, die Betriebsarten von `mc` und `hwc`
 und `hwc Mode` fallen ganz heraus, ebenso `bai Status01`, `hc SumFlowSensor`
 und `hc Currenterror`. Entfallen sind auch vier Register ohne Entität:
 `HoursTillService`, `SolProtection`, `ScProtectionHysteresis`, `KolTempMin1`.
-25,22 Anteile, rechnerisch 152 Sekunden.
+25,22 Anteile, 151 Sekunden bei real 6 s je Abfrage.
+
+Mit 0.3.8b4 fiel `hc Hc1PumpPort` heraus (Ausgang nicht belegt), Systemzustand,
+Ventil MA und Zirkulationspumpe stehen auf Stufe 3, das Warmwassersoll auf 9:
+22,00 Anteile. Die Stufe 9 kommt nach der Anmeldung als Block an die Reihe, rund
+alle neun Runden -- wer den Takt misst, muss länger als eine halbe Stunde messen.
 
 **Der Poll-Satz muss vollständig sein.** Steht ein Register hier nicht drin,
 holt ebusd es nicht mehr vom Bus, und `find` liefert bis in alle Ewigkeit den
@@ -317,8 +322,6 @@ POLL_SET: Final[dict[str, dict[str, int]]] = {
         # Nur noch der Fühlerstatus, der Wert kommt aus `DateTime`.
         "OutsideTemp": POLL_SETTING,
         "FlowTempDesired": POLL_MEASURED,
-        # Die Pumpe des Kellerkreises (HK1-P). Sie schaltet in Minuten.
-        "Hc1PumpPort": POLL_MEASURED,
         "TempDesired": POLL_SETTING,
         "TempDesiredLow": POLL_SETTING,
         "HeatingCurve": POLL_SETTING,
@@ -340,12 +343,13 @@ POLL_SET: Final[dict[str, dict[str, int]]] = {
     "hwc": {
         # Nur noch der Fühlerstatus, der Wert kommt aus `Status`.
         "Storage1Sensor2": POLL_SETTING,
-        "TempDesired2": POLL_CONTROL,
+        "TempDesired2": POLL_SETTING,
         # Der Zustand der Zirkulationspumpe. Er gehört zum Gerät
-        # "Zirkulation", das Register steht aber im Warmwasserkreis. Auf
-        # Stufe 1, weil eine Pumpe in Minuten schaltet -- und weil sie sonst
-        # der einzige Messwert des Kreises wäre, der nachhinkt.
-        "CirPump2": POLL_MEASURED,
+        # "Zirkulation", das Register steht aber im Warmwasserkreis. Stufe 3
+        # genügt: nach dem Schalten aus Home Assistant wird er sofort
+        # nachgelesen (`effect_message`), und von selbst schaltet der Regler
+        # die Pumpe an dieser Anlage nicht.
+        "CirPump2": POLL_CONTROL,
     },
     # Der Zirkulationskreis (0x23). Eine einzige Nachricht trägt alles, was
     # gebraucht wird: Betriebsart (Feld 2) und Reglerzustand. Auf Stufe 3 wie
@@ -370,7 +374,8 @@ POLL_SET: Final[dict[str, dict[str, int]]] = {
         "SolCollPumpED1": POLL_MEASURED,
         # Ausgang MA, das Ventil der Heizungsunterstützung. Es schaltet nach
         # Temperaturdifferenz, also jederzeit.
-        "OutputMA": POLL_MEASURED,
+        # Auf Stufe 3: im Winter schaltet es wochenlang gar nicht.
+        "OutputMA": POLL_CONTROL,
         "SolEnableDiffTemp1": POLL_SETTING,
         "SolDisableDiffTemp1": POLL_SETTING,
         "FrostProtectionEnabled": POLL_SETTING,
@@ -398,7 +403,8 @@ POLL_SET: Final[dict[str, dict[str, int]]] = {
         # Median 30 s gegen 120 s bei allem, was wir selbst pollen. Zwei
         # Plätze in der Warteschlange für eine Temperatur wären zwei zu viel.
         "RoomTemp": POLL_SETTING,
-        "SystemModeStream1": POLL_MEASURED,
+        # Dass der Speicher geladen wird, zeigt `hwc Status` früher.
+        "SystemModeStream1": POLL_CONTROL,
         "BoilerHoursB1": POLL_SETTING,
         # Der Wartungstermin des Reglers. Er ändert sich einmal im Jahr, und
         # trotzdem steht er in der Warteschlange statt in READ_MAXAGE: ein

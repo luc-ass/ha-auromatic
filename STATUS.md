@@ -879,7 +879,7 @@ Koordinator ab (`root_device_id`).
 - ebusd-Protokollschicht gegen wortgetreue Antwortdaten der Anlage
   (`tests/test_ebusd.py`, 69 Prüfungen).
 - Vollständigkeit von Übersetzungen und Icons gegen den Entitätsbestand
-  (`tests/test_translations.py`, 593 Prüfungen), dazu die Prüfung, dass kein
+  (`tests/test_translations.py`, 598 Prüfungen), dazu die Prüfung, dass kein
   Aufruf eine von HA als veraltet geführte Geräteangabe verwendet.
 - Dataclass-Komposition der Description-Klassen (Mehrfachvererbung mit
   `frozen=True, kw_only=True`) gegen strukturgleiche Nachbauten.
@@ -2066,12 +2066,22 @@ ohne HA-Installation.
    Morgenladung läuft in Home Assistant über das Warmwassersoll. Die
    sieben verwaisten Einträge in Home Assistant sind gelöscht.
 
+   **Für 0.3.8b4 eingebaut, noch nicht installiert:** Binärsensor
+   *Speicherladung* aus `hwc Status` Feld 2 (mitgehört, nur Ladung durch die
+   Therme). Entfallen: Pumpe HK1 (`hc Hc1PumpPort`, Ausgang nicht belegt).
+   Systemzustand, Ventil MA und Zirkulationspumpe auf Stufe 3, Warmwassersoll
+   auf 9: 22,00 Anteile. ebusd läuft seit dem 2026-12-25 mit
+   `--pollinterval=3`, real alle 4 s statt alle 6 s ein Register: rechnerisch
+   88 s je Messwert, mit 0.3.8b3 noch 101 s. (Die oben genannten 130 s waren
+   zu kurz gemessen, richtig sind 151 s bei real 6 s.) Vor dem Installieren in
+   ha-organisation die Automation der Gasaufteilung auf *Speicherladung*
+   umstellen, weil der Systemzustand dann träger wird.
+
    **Weitere mitgehörte Telegramme** ohne Definition in ebusd sind gedeutet
-   (`~/Projects/ha-organisation/docs/heizung.md`, „Unbekannte Telegramme"):
-   Speicherladung läuft, Ladefenster, Betriebsart und Vorlaufsoll des
-   Heizkreises. Seit dem 2026-12-25 läuft ebusd mit `--enabledefine`, die
-   Definitionen liegen zum Test nur in seinem Speicher. Für den Einbau müsste
-   die Integration sie nach jedem Neustart von ebusd selbst wieder anlegen.
+   (`~/Projects/ha-organisation/docs/heizung.md`, „Unbekannte Telegramme").
+   Entwurf für ebusd-configuration im lokalen Klon
+   `~/Projects/ebusd-configuration`, Branch `solsy-passive-messages`. Kommt er
+   an, lassen sich `hc OperatingMode` und `sc SolCollPumpED1` mithören.
 
    **Noch am Gerät zu prüfen:** ob `mc Mode` und `hwc Mode` direkt nach dem
    Umschalten schon die neue Betriebsart zeigen. Sonst springt die Auswahl

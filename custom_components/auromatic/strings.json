@@ -227,6 +227,9 @@
       },
       "frost_protection": {
         "name": "Frost protection"
+      },
+      "storage_loading": {
+        "name": "Cylinder charging"
       }
     },
     "select": {
