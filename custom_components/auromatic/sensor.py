@@ -15,6 +15,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import (
     PERCENTAGE,
+    REVOLUTIONS_PER_MINUTE,
     EntityCategory,
     UnitOfEnergy,
     UnitOfPower,
@@ -27,7 +28,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
-from .const import HWC_MODE_OPTIONS, MODE_OPTIONS, ROOT_DEVICE
+from .const import HWC_MODE_OPTIONS, ROOT_DEVICE
 from .coordinator import AuromaticConfigEntry
 from .ebusd import parse_date, sum_fields
 from .entity import AuromaticEntity, CircuitMixin, async_add_available
@@ -165,16 +166,6 @@ SENSORS: tuple[AuromaticSensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     AuromaticSensorDescription(
-        # d.84 am Gerät. Zählt herunter, ist also kein Zähler im Sinne der
-        # Statistik -- TOTAL_INCREASING läse in jedem Wartungsintervall einen
-        # Rücksprung als frischen Verbrauch.
-        key="service_hours", circuit="bai", message="HoursTillService",
-        suggested_display_precision=0,
-        native_unit_of_measurement=UnitOfTime.HOURS,
-        state_class=SensorStateClass.MEASUREMENT,
-        entity_category=EntityCategory.DIAGNOSTIC,
-    ),
-    AuromaticSensorDescription(
         # d.61: Zündfehler über die Lebensdauer. Steht auf 1, bei 264 702
         # Schaltspielen -- der Brenner selbst ist in Ordnung.
         key="ignition_failures", circuit="bai", message="DeactivationsIFC",
@@ -204,6 +195,53 @@ SENSORS: tuple[AuromaticSensorDescription, ...] = (
         native_unit_of_measurement=UnitOfTime.MINUTES,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=0,
+    ),
+    AuromaticSensorDescription(
+        # d.5: der Sollwert, mit dem die Therme rechnet. `SetMode` oben ist
+        # die Anforderung des Reglers; die Therme begrenzt sie auf den
+        # Drehknopf. Am 2026-12-25 stand der Knopf zur Probe auf 40 °C: der
+        # Regler forderte weiter 45, hier stand sofort 40.
+        key="flow_setpoint", circuit="bai", message="FlowTempDesired",
+        suggested_display_precision=1, **_TEMP,
+    ),
+    AuromaticSensorDescription(
+        # Der Drehknopf Heizung an der Therme, nur lesbar. Ohne state_class
+        # wie die Einstellwerte unten.
+        key="flow_knob", circuit="bai", message="FlowSetPotmeter",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        suggested_display_precision=0,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    AuromaticSensorDescription(
+        # d.34, die Istdrehzahl. Anders als der Modulationssollwert, der auch
+        # bei erloschener Flamme auf 25 % stand, fällt sie in der Pause auf 0.
+        key="fan_speed", circuit="bai", message="FanSpeed",
+        native_unit_of_measurement=REVOLUTIONS_PER_MINUTE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+    ),
+    AuromaticSensorDescription(
+        # Brennersekunden im Warmwasserbetrieb. ebusd nennt keine Einheit;
+        # belegt ist sie zweifach: eine Ladung von rund 470 s hob den Zähler
+        # um 476, und vom 2026-11-10 bis 2026-12-25 wuchs er um 16,4 h,
+        # `HwcHours` um 16. Der Zwilling für das Heizen
+        # (`PrEnergyCountHc1`) steht still.
+        key="burner_time_hwc", circuit="bai", message="PrEnergyCountHwc1",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.SECONDS,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        suggested_display_precision=0,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    AuromaticSensorDescription(
+        # Der jüngste Eintrag im Fehlerspeicher, nur die Nummer (70 = F.70).
+        # Eine Störung, die sich von selbst löst, steht nur hier. Der Eintrag
+        # kann alt sein, Zeit und Datum liefert die Therme leer. Und dieselbe
+        # Nummer zweimal hintereinander ist hier nicht zu sehen.
+        key="last_error", circuit="bai", message="Errorhistory", field=3,
+        suggested_display_precision=0,
+        entity_category=EntityCategory.DIAGNOSTIC,
     ),
     # Einstellwerte der Therme. Die Therme zeigt sie nur als d.-Nummer, und
     # genau unter der sucht man sie dort -- die Nummer steht deshalb im Namen.
@@ -261,8 +299,9 @@ SENSORS: tuple[AuromaticSensorDescription, ...] = (
         # Außentemperatur im Kopf jeder Anzeige, und `ui OutsideTemp` liefert
         # zeitgleich denselben Wert.
         key="outside_temp", circuit="hc", device_circuit=ROOT_DEVICE,
-        message="OutsideTemp",
-        status_field=1, suggested_display_precision=1, **_TEMP,
+        # Aus `DateTime`, das das Bedienteil alle 33 s abfragt.
+        message="DateTime", field=3,
+        status_message="OutsideTemp", status_field=1, suggested_display_precision=1, **_TEMP,
     ),
     AuromaticSensorDescription(
         # Der Sammelvorlauf der Anlage, nicht der des Heizkreises -- Gegenstück
@@ -280,18 +319,11 @@ SENSORS: tuple[AuromaticSensorDescription, ...] = (
         key="flow_max", circuit="hc", message="FlowTempMax",
         entity_category=EntityCategory.DIAGNOSTIC, **_TEMP,
     ),
-    AuromaticSensorDescription(
-        # Der Regler kennt mit "disabled" einen Zustand, den das Bedienelement
-        # nicht anbieten darf -- deshalb als Diagnose, nicht als zweiter Hebel.
-        key="mode_state", circuit="hc", message="OperatingMode",
-        device_class=SensorDeviceClass.ENUM,
-        options=[*MODE_OPTIONS, "disabled"],
-        entity_category=EntityCategory.DIAGNOSTIC,
-    ),
     # --- Fußbodenheizung / Mischerkreis (0x50) ------------------------------
     AuromaticSensorDescription(
-        key="flow_temp", circuit="mc", message="FlowTemp",
-        status_field=1, suggested_display_precision=1, **_TEMP,
+        # Aus `Status`, das das Bedienteil alle 30 s abfragt.
+        key="flow_temp", circuit="mc", message="Status", field=2,
+        status_message="FlowTemp", status_field=1, suggested_display_precision=1, **_TEMP,
     ),
     AuromaticSensorDescription(
         key="flow_desired", circuit="mc", message="FlowTempDesired",
@@ -326,12 +358,6 @@ SENSORS: tuple[AuromaticSensorDescription, ...] = (
         suggested_display_precision=0,
     ),
     AuromaticSensorDescription(
-        key="mode_state", circuit="mc", message="OperatingMode",
-        device_class=SensorDeviceClass.ENUM,
-        options=[*MODE_OPTIONS, "disabled"],
-        entity_category=EntityCategory.DIAGNOSTIC,
-    ),
-    AuromaticSensorDescription(
         key="room_offset", circuit="mc", message="RoomTempOffset",
         native_unit_of_measurement=UnitOfTemperature.KELVIN,
         state_class=SensorStateClass.MEASUREMENT,
@@ -339,8 +365,8 @@ SENSORS: tuple[AuromaticSensorDescription, ...] = (
     ),
     # --- Zirkulation (0x23) -------------------------------------------------
     AuromaticSensorDescription(
-        # Dieselbe Aufgabe wie in den Heizkreisen, nur aus einem Feld der
-        # Sammelnachricht: der Select kann "disabled" nicht anzeigen.
+        # Der Select kann "disabled" nicht anzeigen, dieser Sensor schon. In
+        # den Heizkreisen ist sein Gegenstück seit dem 2026-12-25 entfallen.
         key="mode_state", translation_key="circulation_mode_state",
         circuit="cc", message="Mode", field=1,
         device_class=SensorDeviceClass.ENUM,
@@ -349,8 +375,9 @@ SENSORS: tuple[AuromaticSensorDescription, ...] = (
     ),
     # --- Warmwasser (0x25) --------------------------------------------------
     AuromaticSensorDescription(
-        key="storage_temp", circuit="hwc", message="Storage1Sensor2",
-        status_field=1, suggested_display_precision=1, **_TEMP,
+        # Aus `Status` (Feld 3), das das Bedienteil alle 10 s abfragt.
+        key="storage_temp", circuit="hwc", message="Status", field=2,
+        status_message="Storage1Sensor2", status_field=1, suggested_display_precision=1, **_TEMP,
     ),
     # --- Solar (0xec) -------------------------------------------------------
     AuromaticSensorDescription(
@@ -370,14 +397,13 @@ SENSORS: tuple[AuromaticSensorDescription, ...] = (
         # Speicherfühler 1 (oben) und die Warmwasser-Speichertemperatur sind
         # derselbe Fühler: am 2026-09-02 über 140 zeitgleiche Messungen
         # verglichen, höchstens 0,24 K auseinander und zu 90 % unter 0,1 K.
-        # Gelesen wird deshalb `hwc Storage1Sensor2`, das der Warmwasserkreis
-        # ohnehin pollt; `sc Storage1Sensor3` ist aus dem Poll-Satz heraus und
+        # Gelesen wird deshalb wie beim Warmwasser aus `hwc Status`; `sc Storage1Sensor3` ist aus dem Poll-Satz heraus und
         # gibt seinen Platz in der Warteschlange an die übrigen Messwerte ab.
         # Die Entität bleibt, wo sie hingehört: am Solarkreis, mit ihrem
         # Namen und ihrer Historie.
         key="storage_1", circuit="sc", source_circuit="hwc",
-        message="Storage1Sensor2",
-        status_field=1, suggested_display_precision=1, **_TEMP,
+        message="Status", field=2,
+        status_message="Storage1Sensor2", status_field=1, suggested_display_precision=1, **_TEMP,
     ),
     AuromaticSensorDescription(
         key="storage_2", circuit="sc", message="Storage2Sensor3",
@@ -422,7 +448,7 @@ SENSORS: tuple[AuromaticSensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     # Die Schutz- und Auslegungswerte des Solarkreises. Sie stehen bewusst hier
-    # und nicht in number.py, obwohl alle fünf `r;w` sind und einzeln
+    # und nicht in number.py, obwohl alle `r;w` sind und einzeln
     # geschrieben werden könnten: es sind die geräteseitigen Absicherungen des
     # Kollektorkreises, dieselbe Sorte Wert wie `FlowTempMax` am Mischerkreis,
     # den Invariante 3 aus demselben Grund schreibgeschützt lässt. Ein
@@ -430,32 +456,18 @@ SENSORS: tuple[AuromaticSensorDescription, ...] = (
     # zu drehen; als Anzeige leisten sie, was gebraucht wird -- man sieht, wie
     # der Regler eingestellt ist, ohne ans Gerät zu laufen.
     #
-    # Alle fünf stehen auf Stufe 9 im Poll-Satz -- die billigste Stelle, die
+    # Alle stehen auf Stufe 9 im Poll-Satz -- die billigste Stelle, die
     # es gibt: die Warteschlange erzeugt keinen Mehrverkehr, sie verteilt ihn
     # nur um. Siehe poll.py.
     AuromaticSensorDescription(
         # Oberhalb dieser Kollektortemperatur schaltet der Regler die
-        # Kollektorpumpe zum Schutz vor Überhitzung ab. Die Freigabe der
-        # Funktion ist der Binärsensor `collector_protection`.
+        # Kollektorpumpe zum Schutz vor Überhitzung ab. Freigegeben wird
+        # die Funktion am Regler (`SolProtection`).
         key="sol_protection_start", circuit="sc", message="SolProtectionStartTemp",
         entity_category=EntityCategory.DIAGNOSTIC, **_TEMP,
     ),
     AuromaticSensorDescription(
-        # Um so viel muss der Kollektor wieder abkühlen, bevor die
-        # Schutzfunktion endet. Kelvin ohne device_class, sonst rechnet Home
-        # Assistant die Differenz in Fahrenheit um -- wie bei `room_offset`.
-        key="sol_protection_hysteresis", circuit="sc", message="ScProtectionHysteresis",
-        native_unit_of_measurement=UnitOfTemperature.KELVIN,
-        state_class=SensorStateClass.MEASUREMENT,
-        entity_category=EntityCategory.DIAGNOSTIC,
-    ),
-    AuromaticSensorDescription(
         key="sol_max_load", circuit="sc", message="SolHwcMaxLoadTemp1",
-        entity_category=EntityCategory.DIAGNOSTIC, **_TEMP,
-    ),
-    AuromaticSensorDescription(
-        # Steht an dieser Anlage auf 0 und ist damit unwirksam.
-        key="coll_temp_min", circuit="sc", message="KolTempMin1",
         entity_category=EntityCategory.DIAGNOSTIC, **_TEMP,
     ),
     AuromaticSensorDescription(
@@ -517,7 +529,7 @@ SENSORS: tuple[AuromaticSensorDescription, ...] = (
     ),
     AuromaticSensorDescription(
         # Der Wartungstermin, den der Regler selbst führt -- nicht zu
-        # verwechseln mit `service_hours` (d.84), dem Stundenzähler der
+        # verwechseln mit `bai HoursTillService` (d.84), dem Stundenzähler der
         # Therme. Beides ist dieselbe Frage aus zwei Richtungen: der Zähler
         # sagt, wie lange der Brenner noch darf, das Datum, wann jemand da
         # war.

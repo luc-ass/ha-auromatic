@@ -32,9 +32,9 @@ Daraus die drei Stufen unten:
 * `POLL_SETTING` (9) -- Sollwerte, Konfiguration und Zählerstände. Sie ändern
   sich selten, und niemand wartet auf sie.
 
-Mit 25 Registern auf 1, sechs auf 3 und 34 auf 9 ergeben sich 30,78 Anteile:
-ein Messwert kommt rund alle 3,1 Minuten an die Reihe, ein Bedienelement alle
-9,2, ein Sollwert alle 27,7 -- bei unveränderter Buslast gegenüber den 156
+Mit 20 Registern auf 1, 4 auf 3 und 35 auf 9 ergeben sich 25,22 Anteile:
+ein Messwert kommt rund alle 2,5 Minuten an die Reihe, ein Bedienelement
+alle 7,6, ein Sollwert alle 22,8 -- bei unveränderter Buslast gegenüber den 156
 Nachrichten von vorher.
 
 Nachgemessen an einem vollen Tag (2026-09-02, 16 h Laufzeit, damals noch
@@ -50,8 +50,9 @@ er ist bewusst bezahlt: ohne Wasserdruck, Flamme und Fehlerspeicher des
 Brenners bleibt genau die Störung unsichtbar, die diese Anlage am
 2026-09-04 hatte (F.75, festsitzende Pumpe). Eines der vier auf Stufe 1
 kostet dabei vermutlich gar nichts: `bai Status01` fragt das Bedienteil
-ohnehin alle 17 Sekunden ab, und was frisch im Zwischenspeicher liegt,
-überspringt der Poll -- derselbe Effekt wie bei `hc SumFlowSensor`.
+ohnehin alle 10 Sekunden ab. (Berichtigt am 2026-12-25: übersprungen wird nur,
+was jünger als 5 s ist, und der Platz ist auch dann verbraucht -- siehe
+READ_HEARD.)
 
 Am 2026-09-13 kamen zwei Register auf Stufe 9 dazu (`bai HcUnderHundredStarts`
 und `ui ServicePeriod`), von 23,67 auf 23,89 Anteile: ein Messwert kommt
@@ -75,6 +76,16 @@ Warnung über Stunden reichen neun Minuten für die Stärke.
 
 Dazu `hwc Mode` auf Stufe 1 für den Schalter der einmaligen Speicherladung
 (offener Punkt 19): 30,78 Anteile, ein Messwert alle 185 Sekunden.
+
+Am 2026-12-25 (offener Punkt 21) `bai FlowTempDesired` und `bai FanSpeed` auf
+Stufe 1, `bai FlowSetPotmeter` und `bai PrEnergyCountHwc1` auf Stufe 9: 33,00
+Anteile. Am selben Tag gingen die mitgehörten Werte aus der Warteschlange in
+READ_HEARD: Außentemperatur, FBH-Vorlauf und Speichertemperatur bleiben nur
+noch für den Fühlerstatus auf Stufe 9, die Betriebsarten von `mc` und `hwc`
+und `hwc Mode` fallen ganz heraus, ebenso `bai Status01`, `hc SumFlowSensor`
+und `hc Currenterror`. Entfallen sind auch vier Register ohne Entität:
+`HoursTillService`, `SolProtection`, `ScProtectionHysteresis`, `KolTempMin1`.
+25,22 Anteile, rechnerisch 152 Sekunden.
 
 **Der Poll-Satz muss vollständig sein.** Steht ein Register hier nicht drin,
 holt ebusd es nicht mehr vom Bus, und `find` liefert bis in alle Ewigkeit den
@@ -153,6 +164,45 @@ POLL_REGISTER_MAXAGE: Final = 3600
 READ_MAXAGE: Final[dict[tuple[str, str], int]] = {
     ("ui", "YieldThisYear"): 3600,
     ("ui", "YieldLastYear"): 3600,
+    # Der Fehlerspeicher der Therme. Er lässt sich nicht anmelden (siehe
+    # READ_INDEX) und kostet hier ein Telegramm je Stunde.
+    ("bai", "Errorhistory"): 3600,
+}
+
+# Telegramme, die das Bedienteil von selbst regelmäßig abfragt und ebusd nur
+# mithört -- mit dem Höchstalter, ab dem doch selbst gelesen wird. Gemessen am
+# 2026-12-25 über neun Minuten: `hwc Status` alle 10 s, `mc Status` alle 30,
+# `hc DateTime` alle 33, `mc Mode` und `hwc Mode` alle 40, `bai Status01` und
+# `hc SumFlowSensor` alle 10, `hc Currenterror` alle 120.
+#
+# Sie gehören *nicht* in die Warteschlange. ebusd überspringt dort ein Register
+# nur, wenn es jünger ist als `--pollinterval` (5 s, `notifyProtocolStatus` in
+# bushandler.cpp), und selbst dann ist der Platz verbraucht. Der Koordinator
+# liest sie bei jedem Abruf mit `read -m`; solange das Bedienteil arbeitet,
+# kostet das kein Telegramm.
+READ_HEARD: Final[dict[tuple[str, str], int]] = {
+    ("hwc", "Status"): 120,
+    ("hwc", "Mode"): 120,
+    ("mc", "Status"): 120,
+    ("mc", "Mode"): 120,
+    ("hc", "DateTime"): 120,
+    ("bai", "Status01"): 120,
+    ("hc", "SumFlowSensor"): 120,
+    # Den fragt das Bedienteil nur alle zwei Minuten ab.
+    ("hc", "Currenterror"): 300,
+}
+
+# Register aus READ_MAXAGE, die im Master-Teil einen Index verlangen, und der
+# Platz, der gelesen wird. 0 ist der jüngste Eintrag des Ringpuffers.
+#
+# Zwei Eigenheiten von ebusd, beide am 2026-12-25 an der Anlage nachgesehen:
+# `read -m` beachtet den Index nicht -- `read -m 3600 -c bai -i 5
+# Errorhistory` gab den eben gelesenen Platz 0 zurück --, deshalb liest der
+# Client hier immer mit `-f`. Und `find` stellt den Index voran
+# (`9;1;-:-;-.-.-;75` statt `1;-:-;-.-.-;75`) und zeigt den Platz, den
+# *irgendjemand* zuletzt gelesen hat; der Koordinator verwirft diesen Wert.
+READ_INDEX: Final[dict[tuple[str, str], int]] = {
+    ("bai", "Errorhistory"): 0,
 }
 
 # Register, die die Integration zwar liest, die aber bewusst nicht gepollt
@@ -217,12 +267,6 @@ POLL_SET: Final[dict[str, dict[str, int]]] = {
         # Der Brenner läuft in Schüben von Minuten. Auf Stufe 9 (21 Minuten)
         # sähe man die meisten Zyklen gar nicht.
         "Flame": POLL_MEASURED,
-        # Vorlauf, Rücklauf und Pumpenzustand in einer Nachricht -- drei
-        # Entitäten für einen Platz. Das Bedienteil fragt sie ohnehin alle
-        # 17 s ab; angemeldet ist sie trotzdem, denn sonst bliebe sie bei
-        # abgeschaltetem Brenner stumm auf dem letzten Wert stehen, ohne dass
-        # es auffiele. Genau der Ausfall, den dieses Modul beschreibt.
-        "Status01": POLL_MEASURED,
         # Der Statuscode der Anzeige (S.xx). 31 heißt "kein Wärmebedarf".
         "Statenumber": POLL_SETTING,
         # Zählerstände. Sie ändern sich in Stunden, nicht in Minuten, und
@@ -239,13 +283,20 @@ POLL_SET: Final[dict[str, dict[str, int]]] = {
         "HcUnderHundredStarts": POLL_SETTING,
         "PumpHours": POLL_SETTING,
         "HcPumpStarts": POLL_SETTING,
-        "HoursTillService": POLL_SETTING,
         "DeactivationsIFC": POLL_SETTING,
         # Aus der Hydraulik-Analyse vom 2026-11-08 (offener Punkt 18): der
         # Modulationssollwert und die Restsperrzeit erklären, warum der
         # Brenner gerade läuft oder pausiert, und das ändert sich in Minuten.
         "ModulationDesired": POLL_MEASURED,
         "RemainingBoilerblocktime": POLL_MEASURED,
+        # Der Sollwert, mit dem die Therme tatsächlich rechnet, und die
+        # Istdrehzahl des Gebläses. Beide ändern sich mit jedem Brennerlauf.
+        "FlowTempDesired": POLL_MEASURED,
+        "FanSpeed": POLL_MEASURED,
+        # Der Drehknopf ändert sich nur von Hand, der Zähler nur während einer
+        # Speicherladung.
+        "FlowSetPotmeter": POLL_SETTING,
+        "PrEnergyCountHwc1": POLL_SETTING,
         # Die Einstellwerte d.0, d.1, d.2, d.18 und d.19. Sie ändern sich nur,
         # wenn jemand an der Therme dreht. Auf Stufe 9 statt in READ_MAXAGE,
         # aus dem Grund, der dort steht: ein Platz in der Warteschlange kostet
@@ -258,18 +309,14 @@ POLL_SET: Final[dict[str, dict[str, int]]] = {
         # `Errorhistory` fehlt hier mit Absicht: die Nachricht trägt ein Feld
         # im Master-Teil (den Index des Eintrags) und lässt sich deshalb nicht
         # anmelden -- `read -p 9 -c bai Errorhistory` antwortet mit
-        # "ERR: end of input reached". Ohne Poll fröre der Wert auf dem Stand
-        # des letzten Abrufs ein, und eine Entität, die eine alte Störung als
-        # aktuelle zeigt, ist schlimmer als keine. Nachzusehen ist die
-        # Historie mit `ebusctl read -c bai -i 0 Errorhistory`; am 2026-09-04
-        # stand dort `1;-:-;-.-.-;75`.
+        # "ERR: end of input reached". Der Koordinator holt den jüngsten
+        # Eintrag deshalb selbst, siehe READ_MAXAGE und READ_INDEX. Die
+        # übrigen Plätze zeigt `ebusctl read -f -c bai -i 1 Errorhistory`.
     },
     "hc": {
-        "OutsideTemp": POLL_MEASURED,
-        "SumFlowSensor": POLL_MEASURED,
+        # Nur noch der Fühlerstatus, der Wert kommt aus `DateTime`.
+        "OutsideTemp": POLL_SETTING,
         "FlowTempDesired": POLL_MEASURED,
-        # Eine auflaufende Störung soll nicht zwanzig Minuten brauchen.
-        "Currenterror": POLL_MEASURED,
         # Die Pumpe des Kellerkreises (HK1-P). Sie schaltet in Minuten.
         "Hc1PumpPort": POLL_MEASURED,
         "TempDesired": POLL_SETTING,
@@ -279,31 +326,26 @@ POLL_SET: Final[dict[str, dict[str, int]]] = {
         "FlowTempMax": POLL_SETTING,
     },
     "mc": {
-        "FlowTemp": POLL_MEASURED,
+        # Nur noch der Fühlerstatus, der Wert kommt aus `Status`.
+        "FlowTemp": POLL_SETTING,
         "FlowTempDesired": POLL_MEASURED,
         "TempDesired": POLL_SETTING,
         "TempDesiredLow": POLL_SETTING,
         "HeatingCurve": POLL_SETTING,
-        "OperatingMode": POLL_CONTROL,
         "FlowTempMax": POLL_SETTING,
         # Mischerbefehl und Pumpe HK2-P in einer Antwort (offener Punkt 20).
         "Status0a": POLL_MEASURED,
         "MixerDutyCycle": POLL_CONTROL,
     },
     "hwc": {
-        "Storage1Sensor2": POLL_MEASURED,
+        # Nur noch der Fühlerstatus, der Wert kommt aus `Status`.
+        "Storage1Sensor2": POLL_SETTING,
         "TempDesired2": POLL_CONTROL,
-        "OperatingMode2": POLL_CONTROL,
         # Der Zustand der Zirkulationspumpe. Er gehört zum Gerät
         # "Zirkulation", das Register steht aber im Warmwasserkreis. Auf
         # Stufe 1, weil eine Pumpe in Minuten schaltet -- und weil sie sonst
         # der einzige Messwert des Kreises wäre, der nachhinkt.
         "CirPump2": POLL_MEASURED,
-        # Die Sammelnachricht, nur gelesen (Invariante 1): ihr letztes Feld
-        # `daynight` steht während der einmaligen Speicherladung auf `load`.
-        # Auf Stufe 1, weil eine Ladung nur rund zehn Minuten dauert -- auf
-        # Stufe 3 stünde der Schalter danach noch bis zu neun Minuten auf an.
-        "Mode": POLL_MEASURED,
     },
     # Der Zirkulationskreis (0x23). Eine einzige Nachricht trägt alles, was
     # gebraucht wird: Betriebsart (Feld 2) und Reglerzustand. Auf Stufe 3 wie
@@ -329,16 +371,6 @@ POLL_SET: Final[dict[str, dict[str, int]]] = {
         # Ausgang MA, das Ventil der Heizungsunterstützung. Es schaltet nach
         # Temperaturdifferenz, also jederzeit.
         "OutputMA": POLL_MEASURED,
-        # Eine Einstellung, kein Zustand. `SolProtection` stand vom
-        # 2026-09-01 bis 2026-09-02 durchgehend auf `on` -- über 27 Stunden,
-        # bei Kollektortemperaturen von 14 °C nachts bis 89 °C mittags, gegen
-        # eine Schutzschwelle von 130 °C (`SolProtectionStartTemp`). Es meldet
-        # also die freigegebene Funktion, nicht deren Auslösung.
-        #
-        # `TeleSwitch` stand hier bis zum 2026-09-03 daneben. An dieser Anlage
-        # ist kein Telefonschalter angeschlossen und keiner geplant; der
-        # Binärsensor zeigte damit eine Funktion, die es nicht gibt.
-        "SolProtection": POLL_SETTING,
         "SolEnableDiffTemp1": POLL_SETTING,
         "SolDisableDiffTemp1": POLL_SETTING,
         "FrostProtectionEnabled": POLL_SETTING,
@@ -356,9 +388,7 @@ POLL_SET: Final[dict[str, dict[str, int]]] = {
         # die Abkühlung, die sie wieder freigibt -- die aufgelöste CSV nennt
         # beide Werte im Kommentar zu `SolProtection` ausdrücklich zusammen.
         "SolProtectionStartTemp": POLL_SETTING,
-        "ScProtectionHysteresis": POLL_SETTING,
         "SolHwcMaxLoadTemp1": POLL_SETTING,
-        "KolTempMin1": POLL_SETTING,
         "SolFlowRate": POLL_SETTING,
     },
     "ui": {

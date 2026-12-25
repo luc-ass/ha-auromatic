@@ -36,7 +36,9 @@ SELECTS: tuple[AuromaticSelectDescription, ...] = (
         write_message="OperatingMode", options=[*MODE_OPTIONS],
     ),
     AuromaticSelectDescription(
-        key="mode", circuit="mc", message="OperatingMode",
+        # Gelesen aus der mitgehörten Sammelnachricht, geschrieben wie eh und
+        # je über das einfeldrige Register (const.WRITE_EXCEPTIONS).
+        key="mode", circuit="mc", message="Mode", field=1,
         write_message="OperatingMode", options=[*MODE_OPTIONS],
     ),
     # Der Zirkulationskreis geht andere Wege als die beiden Heizkreise: seine
@@ -89,7 +91,8 @@ class AuromaticSelect(AuromaticEntity, SelectEntity):
         raw = self.raw_value
         # "disabled" ist ein gültiger Reglerzustand, aber keine Auswahl --
         # in dem Fall lieber nichts anzeigen als eine Option vorzutäuschen.
-        # Ablesbar bleibt er über den Diagnosesensor "mode_state".
+        # In den Heizkreisen steht die Auswahl dann auf "unbekannt", im
+        # Zirkulationskreis zeigt ihn der Diagnosesensor "mode_state".
         return raw if raw in self.options else None
 
     async def async_select_option(self, option: str) -> None:

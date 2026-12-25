@@ -51,14 +51,26 @@
       "boiler_pump_starts": {
         "name": "Schaltspiele Heizungspumpe"
       },
-      "service_hours": {
-        "name": "Stunden bis Wartung"
-      },
       "ignition_failures": {
         "name": "Zündfehler"
       },
       "modulation_desired": {
         "name": "Modulationssollwert"
+      },
+      "flow_setpoint": {
+        "name": "Vorlaufsollwert der Therme (d.5)"
+      },
+      "flow_knob": {
+        "name": "Drehknopf Heizung"
+      },
+      "fan_speed": {
+        "name": "Gebläsedrehzahl (d.34)"
+      },
+      "burner_time_hwc": {
+        "name": "Brennerlaufzeit Warmwasser"
+      },
+      "last_error": {
+        "name": "Letzter Eintrag im Fehlerspeicher"
       },
       "remaining_block_time": {
         "name": "Verbleibende Brennersperrzeit (d.67)"
@@ -110,17 +122,6 @@
       "mixer_duty_cycle": {
         "name": "Mischer Einschaltdauer"
       },
-      "mode_state": {
-        "name": "Reglerzustand",
-        "state": {
-          "auto": "Auto",
-          "on": "Heizen",
-          "eco": "Eco",
-          "low": "Absenken",
-          "off": "Aus",
-          "disabled": "Deaktiviert"
-        }
-      },
       "circulation_mode_state": {
         "name": "Reglerzustand",
         "state": {
@@ -166,14 +167,8 @@
       "sol_protection_start": {
         "name": "Kollektorschutz Schwelle"
       },
-      "sol_protection_hysteresis": {
-        "name": "Kollektorschutz Hysterese"
-      },
       "sol_max_load": {
         "name": "Maximale Speicherladetemperatur"
-      },
-      "coll_temp_min": {
-        "name": "Mindesttemperatur Kollektor"
       },
       "sol_flow_rate": {
         "name": "Volumenstrom"
@@ -205,11 +200,6 @@
         "name": "Solarertrag Vorjahr"
       }
     },
-    "switch": {
-      "one_time_load": {
-        "name": "Einmalige Speicherladung"
-      }
-    },
     "binary_sensor": {
       "flame": {
         "name": "Flamme"
@@ -237,9 +227,6 @@
       },
       "frost_protection": {
         "name": "Frostschutz"
-      },
-      "collector_protection": {
-        "name": "Kollektorschutz"
       }
     },
     "select": {

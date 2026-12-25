@@ -57,6 +57,12 @@ class CircuitMixin:
     message: str
     field: int = 0
     status_field: int | None = None
+    # Nur setzen, wo der Wert aus einem mitgehörten Telegramm kommt, das keinen
+    # Fühlerstatus trägt (READ_HEARD in poll.py). `status_field` zeigt dann in
+    # dieses Register desselben Kreises. Es bleibt auf Stufe 9 im Poll-Satz:
+    # der Wert ist frisch, ein abgeklemmter Fühler fällt nach spätestens einer
+    # halben Stunde auf (Invariante 4).
+    status_message: str | None = None
     # Nur setzen, wo der Wert aus einem anderen Kreis kommt als das Gerät, an
     # dem die Entität hängt: der Speicherfühler oben steht im Warmwasserkreis
     # und im Solarkreis unter verschiedenen Namen, ist aber ein und derselbe
@@ -161,6 +167,7 @@ class AuromaticEntity(CoordinatorEntity[AuromaticCoordinator]):
             self.entity_description.message,
             self.entity_description.field,
             self.entity_description.status_field,
+            self.entity_description.status_message,
         )
 
     @property
@@ -178,6 +185,7 @@ def has_value(coordinator: AuromaticCoordinator, description: CircuitMixin) -> b
     return coordinator.value(
         description.source, description.message,
         description.field, description.status_field,
+        description.status_message,
     ) is not None
 
 

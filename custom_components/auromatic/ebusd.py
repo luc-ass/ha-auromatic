@@ -219,7 +219,10 @@ class EbusdClient:
             values.setdefault(key, value)
         return values
 
-    async def read(self, circuit: str, message: str, maxage: int | None = None) -> str | None:
+    async def read(
+        self, circuit: str, message: str, maxage: int | None = None,
+        index: int | None = None,
+    ) -> str | None:
         """Eine einzelne Nachricht lesen -- am Cache vorbei oder aus ihm.
 
         Ohne 'maxage' mit '-f': der Cache wird umgangen, der Wert kommt frisch
@@ -232,8 +235,15 @@ class EbusdClient:
         Sekundenzahl, und geht nur sonst auf den Bus. Damit lassen sich
         einzelne Register frisch halten, ohne sie in die Poll-Warteschlange zu
         stellen -- siehe READ_MAXAGE in poll.py.
+
+        'index' füllt das Feld im Master-Teil, das etwa der Fehlerspeicher der
+        Therme verlangt. Gelesen wird dann immer mit '-f': bei '-m' antwortet
+        ebusd mit dem zuletzt gelesenen Platz, gleich welcher Index gefragt
+        war (READ_INDEX in poll.py).
         """
-        cache = "-f" if maxage is None else f"-m {maxage}"
+        cache = "-f" if maxage is None or index is not None else f"-m {maxage}"
+        if index is not None:
+            message = f"-i {index} {message}"
         lines = await self.command(f"read {cache} -c {circuit} {message}")
         value = lines[0].strip() if lines else ""
         if not value or value.startswith(_NO_VALUE_PREFIXES):
@@ -248,19 +258,6 @@ class EbusdClient:
         beschrieben.
         """
         await self.command(f"write -c {circuit} {message} {value}")
-
-    async def broadcast(self, telegram: str) -> None:
-        """Ein rohes Telegramm an alle Teilnehmer senden (`hex`).
-
-        Nur für die festen Telegramme aus const.BROADCASTS -- die Auswahl
-        trifft der Koordinator, dieser Client kennt die Konstanten nicht, damit
-        er ohne Home Assistant testbar bleibt. ebusd antwortet auf einen
-        Broadcast mit `done broadcast`; alles andere heißt, dass nichts
-        gesendet wurde.
-        """
-        lines = await self.command(f"hex {telegram}")
-        if not lines or not lines[0].startswith("done"):
-            raise EbusdError(f"Broadcast '{telegram}' nicht gesendet: {lines}")
 
     async def write_and_confirm(
         self, circuit: str, write_message: str, value: str, read_message: str

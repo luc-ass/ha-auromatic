@@ -16,14 +16,8 @@
       "boiler_pump_starts": {
         "default": "mdi:counter"
       },
-      "service_hours": {
-        "default": "mdi:wrench-clock"
-      },
       "ignition_failures": {
         "default": "mdi:flash-alert"
-      },
-      "mode_state": {
-        "default": "mdi:calendar-clock"
       },
       "circulation_mode_state": {
         "default": "mdi:calendar-clock"
@@ -40,14 +34,17 @@
       "system_mode": {
         "default": "mdi:home-thermometer"
       },
-      "sol_protection_hysteresis": {
-        "default": "mdi:arrow-collapse-vertical"
-      },
       "modulation_desired": {
         "default": "mdi:fire"
       },
       "pump_mode": {
         "default": "mdi:pump"
+      },
+      "fan_speed": {
+        "default": "mdi:fan"
+      },
+      "last_error": {
+        "default": "mdi:alert-circle-outline"
       },
       "second_pump_mode": {
         "default": "mdi:pump"
@@ -68,9 +65,6 @@
       },
       "frost_protection": {
         "default": "mdi:snowflake"
-      },
-      "collector_protection": {
-        "default": "mdi:weather-sunny-alert"
       },
       "heating_support_valve": {
         "default": "mdi:valve"
@@ -93,11 +87,6 @@
       },
       "sol_disable_diff": {
         "default": "mdi:delta"
-      }
-    },
-    "switch": {
-      "one_time_load": {
-        "default": "mdi:water-boiler"
       }
     }
   }

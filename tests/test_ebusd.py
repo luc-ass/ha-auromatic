@@ -185,7 +185,6 @@ def check(label: str, condition: bool, detail: str = "") -> None:
 
 
 # Rohe Telegramme über `hex`.
-broadcasts: list[str] = []
 # Leseanfragen mit Höchstalter: die Register außerhalb der Poll-Warteschlange.
 cached_reads: list[str] = []
 
@@ -243,6 +242,9 @@ async def _serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> 
                 None,
             )
             out = [value] if value is not None else ["ERR: element not found"]
+        elif cmd == "read -f -c bai -i 0 Errorhistory":
+            # Wortgetreu vom 2026-12-25: ohne Index davor, anders als 'find'.
+            out = ["1;-:-;-.-.-;70"]
         elif cmd.startswith("read -f -c "):
             # read -f -c <circuit> <nachricht>
             circuit, message = cmd.split()[3], cmd.split()[4]
@@ -253,11 +255,6 @@ async def _serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> 
             )
             value = device.get(f"{circuit} {message}", cached)
             out = [value] if value is not None else ["ERR: element not found"]
-        elif cmd.startswith("hex "):
-            # Ein Broadcast hat keinen Empfänger, der antwortet; ebusd meldet
-            # nur, dass er gesendet wurde -- wortgetreu vom 2026-11-14.
-            broadcasts.append(cmd)
-            out = ["done broadcast"]
         elif cmd == "neustart" and not restarted:
             # Bildet einen Neustart von ebusd nach: die Verbindung faellt weg,
             # und mit ihr die Poll-Liste im Speicher von ebusd. Nur beim ersten
@@ -320,11 +317,13 @@ async def run() -> None:
     check("Feldauswahl", pf(hc["OutsideTemp"], status_index=1) == "20.00", "20.00 aus '20.00;ok'")
 
     hwc = await client.find("hwc")
-    check("Speicherladung lesbar", pf(hwc["Mode"], index=5) == "night",
-          "Feld daynight aus der Sammelnachricht, nur gelesen")
-    await client.broadcast("fe b505 02 06 01")
-    check("Broadcast gesendet", broadcasts == ["hex fe b505 02 06 01"],
-          "Telegramm unverändert an ebusd")
+    check("Betriebsart Warmwasser", pf(hwc["Mode"], index=1) == hwc["OperatingMode2"] == "auto",
+          "Feld 2 der Sammelnachricht wie das eigene Register")
+    # Wortgetreu vom 2026-12-25, mitgehört vom Bedienteil.
+    check("Speichertemperatur mitgehört", pf("0;off;47.06;17", index=2) == "47.06", "hwc Status")
+    check("FBH-Vorlauf mitgehört", pf("30;off;32.44;20", index=2) == "32.44", "mc Status")
+    check("Außentemperatur mitgehört",
+          pf("valid;22:31:06;25.12.2026;10.125", index=3) == "10.125", "hc DateTime")
 
     mc = await client.find("mc")
     check("Sammelnachricht Mode", pf(mc["Mode"], index=1) == "off",
@@ -394,6 +393,15 @@ async def run() -> None:
     check("Cache umgangen",
           commands == ["write -c mc OperatingMode eco", "read -f -c mc OperatingMode"],
           "genau ein zusaetzlicher Roundtrip, nur nach Benutzeraktion")
+
+    # Der Fehlerspeicher der Therme verlangt einen Index. '-m' beachtet ihn
+    # nicht (am 2026-12-25 kam auf '-i 5' der Platz 0 zurueck), deshalb '-f'
+    # auch dann, wenn ein Hoechstalter mitkommt.
+    del commands[:]
+    eintrag = await client.read("bai", "Errorhistory", 3600, 0)
+    check("Fehlerspeicher mit Index", commands == ["read -f -c bai -i 0 Errorhistory"],
+          "'-f' statt '-m 3600'")
+    check("Fehlernummer", ebusd.parse_field(eintrag, 3) == "70", f"aus {eintrag}")
 
     # Scheitert das Nachlesen, bleibt es beim quittierten Schreibvorgang --
     # ein Lesefehler darf die Bedienung nicht als Fehlschlag aussehen lassen.

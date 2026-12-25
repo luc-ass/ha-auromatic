@@ -866,7 +866,6 @@ sieht ein Bitfehler auf dem Bus aus. Unkritisch, und nicht mehr nur vermutet.
 | `select.py` | **Betriebsart** für `hc`, `mc` und `cc` — der zentrale Steuerhebel |
 | `number.py` | Raumsollwerte Tag/Absenkung, Heizkurve, Solarhysterese |
 | `water_heater.py` | Speicher: Ist, Soll, Betriebsart |
-| `switch.py` | Einmalige Speicherladung, über die festen Telegramme aus `const.BROADCASTS` |
 | `diagnostics.py` | Vollständiger Registerbestand plus `ebusctl info`, Host redigiert |
 | `strings.json`, `translations/` | Alle Oberflächentexte, englisch und deutsch |
 | `icons.json` | Icons, nur wo keine `device_class` eins liefert |
@@ -880,7 +879,7 @@ Koordinator ab (`root_device_id`).
 - ebusd-Protokollschicht gegen wortgetreue Antwortdaten der Anlage
   (`tests/test_ebusd.py`, 69 Prüfungen).
 - Vollständigkeit von Übersetzungen und Icons gegen den Entitätsbestand
-  (`tests/test_translations.py`, 624 Prüfungen), dazu die Prüfung, dass kein
+  (`tests/test_translations.py`, 593 Prüfungen), dazu die Prüfung, dass kein
   Aufruf eine von HA als veraltet geführte Geräteangabe verwendet.
 - Dataclass-Komposition der Description-Klassen (Mehrfachvererbung mit
   `frozen=True, kw_only=True`) gegen strukturgleiche Nachbauten.
@@ -1197,7 +1196,8 @@ Schreibtelegramm an den Brenner, denn der Master-Teil dieser Nachricht *ist*
 der Stellbefehl. Frisch bleibt sie ohnehin, das Bedienteil schickt sie alle
 17 Sekunden. Jede Ausnahme macht die übrigen schneller.
 
-Nicht eingebunden ist `bai Errorhistory`, obwohl dort F.75 steht: die Nachricht
+(Überholt seit 2026-12-25, siehe offener Punkt 21: der jüngste Eintrag kommt
+jetzt über `READ_MAXAGE` mit Index.) Nicht eingebunden war `bai Errorhistory`, obwohl dort F.75 steht: die Nachricht
 trägt ein Feld im Master-Teil (den Index des Eintrags), und `read -p 9 -c bai
 Errorhistory` antwortet mit `ERR: end of input reached`. Ohne Poll fröre der
 Wert auf dem Stand des letzten Abrufs ein, und eine Entität, die eine alte
@@ -1922,6 +1922,8 @@ ohne HA-Installation.
    fällt von selbst zurück. Danach Soll wieder auf 50 °C (13:27:22). Während
    der Ladung meldet `mc Status0a` Vorlaufsoll 0, Pumpe aus, Befehl `close`.
 
+   (Seit 2026-12-25 wieder entfernt, siehe Punkt 21.)
+
    **Entschieden am 2026-11-14:** ein Schalter, kein Button. Zustand ist
    `hwc Mode` Feld `daynight` == `load` (nur lesen), Einschalten sendet
    `…06 01`, Ausschalten `…06 00`; endet die Ladung von selbst, geht der
@@ -1938,6 +1940,18 @@ ohne HA-Installation.
    `hwc Mode` steht dafür auf Stufe 1 im Poll-Satz (30,78 Anteile, 185 s).
    Noch am Gerät zu prüfen: ob 2 s EFFECT_SETTLE reichen, damit der Schalter
    nach dem Einschalten nicht kurz auf aus zurückspringt.
+
+   **Am Gerät geprüft 2026-11-18** (aus `~/Projects/ha-organisation`): Der
+   Schalter springt nicht zurück, `hwc Mode` steht nach dem Einschalten auf
+   `load` und bleibt dort. **Geladen wird aber nicht:** 11:23–11:48,
+   außerhalb der Ladefenster (Mo–Fr 05:30–09:30, 17:00–20:00), Speicher 47,2
+   °C bei Soll 50 -- Speicher unverändert, Reglerstatus blieb `heat`, kein
+   Warmwasservorrang (FBH-Soll blieb 31 °C, sonst 0), VF1 nur im Heiztakt.
+   Das passt zu den beiden Versuchen vom 2026-11-11. Offen: wirkt die
+   Ladung innerhalb eines Ladefensters (erster Lauf der Automation in
+   ha-organisation am 19.11. 05:30), oder fehlt neben dem Broadcast ein
+   zweites Telegramm, das das Bedienteil schickt (mitschneiden, wenn jemand
+   am Regler die 1x-Ladung auslöst und sie wirklich läuft)?
 
 20. **Stellmotor und Pumpe des Mischerkreises fehlen.** Angestoßen aus
    `~/Projects/ha-organisation` (`docs/heizung.md`, Mischertest 2026-11-12
@@ -1987,6 +2001,73 @@ ohne HA-Installation.
    - Beim Lesen am 14.11. stand VF2 bei 38,5 °C, Soll 32,5, Befehl `close`,
      Einschaltdauer −50 -- als Hinweis an ha-organisation, den Stellmotor vor
      Ort zu prüfen
+
+21. **Fünf weitere Werte der Therme, und was der Bus von selbst liefert.**
+   Angestoßen aus `~/Projects/ha-organisation` am 2026-12-25. Eingebaut, an
+   der Anlage noch nicht installiert:
+
+   | Entität | ebusd | Abruf |
+   |---|---|---|
+   | Vorlaufsollwert der Therme (d.5) | `bai FlowTempDesired` | Stufe 1 |
+   | Gebläsedrehzahl (d.34) | `bai FanSpeed` | Stufe 1 |
+   | Drehknopf Heizung | `bai FlowSetPotmeter` | Stufe 9 |
+   | Brennerlaufzeit Warmwasser | `bai PrEnergyCountHwc1` | Stufe 9 |
+   | Letzter Eintrag im Fehlerspeicher | `bai Errorhistory`, Index 0 | `READ_MAXAGE`, stündlich |
+
+   Punkt 11 ist damit zum Teil gelöst: dieselbe Nummer zweimal hintereinander
+   bleibt unsichtbar, einen Zeitstempel gibt es nicht.
+
+   **Mitgehört statt abgefragt.** Diese Telegramme fragt das Bedienteil ohne
+   unser Zutun ab (neun Minuten am Bus gemessen, Absender `10`):
+
+   | Telegramm | alle | Inhalt |
+   |---|---|---|
+   | `bai Status01` | 10 s | Vorlauf, Rücklauf, Pumpe der Therme |
+   | `bai SetMode` | 10 s | Anforderung des Reglers, Heizfreigabe |
+   | `hc SumFlowSensor` | 10 s | VF1 |
+   | `hwc Status` | 10 s | Speichertemperatur |
+   | `mc Status` | 30 s | FBH-Vorlauf, Soll (ganze Grad) |
+   | `hc DateTime` | 33 s | Außentemperatur |
+   | `hwc Mode`, `mc Mode` | 40 s | Betriebsart, Raumsoll (ganze Grad) |
+   | `hc Currenterror` | 120 s | Störung des Reglers |
+
+   Außentemperatur, FBH-Vorlauf, Speichertemperatur und die Betriebsarten von
+   `mc` und `hwc` kommen jetzt daraus, ebenso `Status01`, `SumFlowSensor` und
+   der Reglerfehler (`READ_HEARD` in `poll.py`, gelesen mit
+   `read -m 120`: aus dem Zwischenspeicher, und nur wenn das Bedienteil
+   schweigt, vom Bus). Den Telegrammen fehlt der Fühlerstatus; die drei
+   Fühlerregister bleiben deshalb auf Stufe 9 und liefern nur ihn
+   (`status_message`). Die Sollwerte taugen nicht, sie sind dort ganzzahlig.
+   Poll-Satz 30,78 → 25,22 Anteile, rechnerisch 152 statt 185 s.
+
+   **Berichtigung zu „ebusd überspringt, was frisch ist"** (Abschnitt 1 und
+   `poll.py`): Übersprungen wird nur, was jünger ist als `--pollinterval`
+   (5 s), und der Platz in der Warteschlange ist auch dann verbraucht
+   (`BusHandler::notifyProtocolStatus`). ebusd fragt `Status01`,
+   `SumFlowSensor` und `hc Currenterror` bis dahin also zusätzlich selbst ab.
+   In `grab result` ist das nicht zu sehen: es zählt je Nachricht und zeigt
+   nur den letzten Absender.
+
+   **Sechs Entitäten ausgebaut** (mit dem Benutzer abgestimmt, in Home
+   Assistant nirgends verwendet): *Reglerzustand* an beiden Heizkreisen (über
+   neun Tage deckungsgleich mit der Auswahl der Betriebsart; nur `disabled`
+   zeigt die Auswahl als „unbekannt“), *Kollektorschutz* (nur die Freigabe,
+   immer `on`), *Kollektorschutz Hysterese* (30 K) und *Mindesttemperatur
+   Kollektor* (0) als feste Werte, *Stunden bis Wartung* (stand neun Tage auf
+   3010, während `HcHours` weiterlief). Der Reglerzustand der Zirkulation
+   bleibt.
+
+   **Schalter „Einmalige Speicherladung" entfernt** (Wunsch des Benutzers),
+   samt `const.BROADCASTS` und `async_broadcast`. Er lud am 2026-11-14
+   nachweislich (57,8 → 64,7 °C bei Soll 63), am 2026-11-18 bei 47,2 °C und
+   Soll 50 aber nicht. Vermutung, nicht geprüft: der Regler lädt auch auf
+   Befehl erst unterhalb der Hysterese von 5 K, hier also unter 45 °C. Die
+   Morgenladung läuft in Home Assistant über das Warmwassersoll. Nach der
+   Installation die sieben verwaisten Einträge in Home Assistant löschen.
+
+   **Noch am Gerät zu prüfen:** ob `mc Mode` und `hwc Mode` direkt nach dem
+   Umschalten schon die neue Betriebsart zeigen. Sonst springt die Auswahl
+   zurück, bis das nächste Telegramm kommt (höchstens rund 40 s).
 
 Erledigt am 2026-09-02: die übrigen Solarparameter sind eingebunden (siehe
 Abschnitt 1), und die beiden Beschriftungen stehen nicht mehr auf Verdacht --

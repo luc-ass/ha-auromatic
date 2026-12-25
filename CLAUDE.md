@@ -21,8 +21,8 @@ Instanz gezeigt. Von innen heißt ebusd `2ad9b828-ebusd:8888`.
 ## Tests
 
 ```
-python3 tests/test_ebusd.py         # 75 Prüfungen, braucht kein Home Assistant
-python3 tests/test_translations.py  # 624 Prüfungen, braucht kein Home Assistant
+python3 tests/test_ebusd.py         # 79 Prüfungen, braucht kein Home Assistant
+python3 tests/test_translations.py  # 593 Prüfungen, braucht kein Home Assistant
 ```
 
 `test_ebusd.py` spielt wortgetreue `ebusctl`-Antworten der echten Anlage gegen
@@ -58,19 +58,15 @@ Wo eine Prüfung Heizkreis und Mischerkreis unterscheiden muss, darf sie nicht
    `tests/test_translations.py` prüft die Gleichheit beider Namen.
 
    Ausnahmen stehen in `const.WRITE_EXCEPTIONS`, je mit Grund, und der Test
-   lässt genau diese durch. Bislang eine: der Zirkulationskreis hat in der
+   lässt genau diese durch. Bei `mc` und `hwc` wird die
+   Betriebsart aus der mitgehörten Sammelnachricht `Mode` gelesen und weiter
+   einfeldrig geschrieben. Und der Zirkulationskreis hat in der
    ebusd-Konfiguration überhaupt kein einfeldriges Leseregister für die
    Betriebsart — `23.solsy.cc.csv` bindet nur `hwcmode.inc` ein. Geschrieben
    wird deshalb über `cc SetMode`, und das ist hier unbedenklich: ein Feld,
    derselbe Datentyp wie das gelesene, und am Gerät nachgewiesen, dass es
    dasselbe Register 2B00 trifft, das der Regler auch führt. Eine neue Ausnahme
    braucht denselben Nachweis.
-
-   Ganz an den Definitionen vorbei geht nur `const.BROADCASTS`: rohe
-   Telegramme über `hex`, abschließend aufgezählt, je wörtlich vom Bedienteil
-   mitgeschnitten. Bislang die beiden der einmaligen Speicherladung (Start
-   und Abbruch, STATUS.md Punkt 19). Der Koordinator weist jedes andere
-   Telegramm ab, der Test verlangt zu jedem einen Grund und eine Verwendung.
 3. **`FlowTempMax` bleibt schreibgeschützt.** 40 °C am Mischerkreis sind die
    geräteseitige Absicherung der Fußbodenheizung.
 4. **Fühlerstatus auswerten.** ebusd liefert `-19.38;cutoff` für nicht
@@ -91,7 +87,8 @@ Wo eine Prüfung Heizkreis und Mischerkreis unterscheiden muss, darf sie nicht
    bewusst draußen bleiben — je mit Grund, denn jede Ausnahme macht alle
    übrigen schneller. `READ_MAXAGE` ist die dritte Möglichkeit: nicht in der
    Warteschlange, aber trotzdem frisch, weil der Koordinator sie selbst mit
-   `read -m` holt. Jedes gelesene Register muss in genau einer der drei
+   `read -m` holt. `READ_HEARD` ist die vierte: Telegramme, die das Bedienteil
+   von selbst abfragt. Jedes gelesene Register muss in genau einer der vier
    Listen stehen.
 7. **Ein Roundtrip pro Kreis** über `find` statt einer Leseanfrage je Register.
    Der eBUS ist langsam; `find` liest nur den Cache von ebusd. Drei Ausnahmen,
@@ -104,7 +101,8 @@ Wo eine Prüfung Heizkreis und Mischerkreis unterscheiden muss, darf sie nicht
    steht nicht in dem Register, das sie schaltet, und käme sonst erst mit der
    Warteschlange — gemessene 82 Sekunden später. Und für die Register aus
    `READ_MAXAGE` ein `read -m`, das ebusd aus dem Zwischenspeicher beantwortet
-   — auf den Bus geht es dort höchstens einmal je Höchstalter.
+   — auf den Bus geht es dort höchstens einmal je Höchstalter. Dasselbe gilt
+   für `READ_HEARD`.
 
 8. **Entitäten entstehen nicht nur beim Setup.** Nachgelegt wird, sobald ein
    Register zum ersten Mal antwortet -- `entity.async_add_available`, das

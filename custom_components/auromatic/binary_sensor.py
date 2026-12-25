@@ -173,10 +173,6 @@ BINARY_SENSORS: tuple[AuromaticBinaryDescription, ...] = (
         key="frost_protection", circuit="sc", message="FrostProtectionEnabled",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
-    AuromaticBinaryDescription(
-        key="collector_protection", circuit="sc", message="SolProtection",
-        entity_category=EntityCategory.DIAGNOSTIC,
-    ),
 )
 
 

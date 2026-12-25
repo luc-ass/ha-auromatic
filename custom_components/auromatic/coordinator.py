@@ -11,7 +11,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import BROADCASTS, CIRCUITS, DOMAIN
+from .const import CIRCUITS, DOMAIN
 from .ebusd import (
     EbusdClient,
     EbusdCommandError,
@@ -20,7 +20,7 @@ from .ebusd import (
     hex_text,
     parse_field,
 )
-from .poll import POLL_REGISTER_MAXAGE, POLL_SET, READ_MAXAGE
+from .poll import POLL_REGISTER_MAXAGE, POLL_SET, READ_HEARD, READ_INDEX, READ_MAXAGE
 
 # Nach einem Neustart oder Rescan von ebusd sind die Definitionen für einige
 # Minuten unvollständig. Lieber ein paar Mal nachfassen als eine Stunde lang
@@ -282,7 +282,9 @@ class AuromaticCoordinator(DataUpdateCoordinator[dict[str, dict[str, str]]]):
         fehlversuche = 0
         for circuit, message, maxage in fehlend:
             try:
-                value = await self.client.read(circuit, message, maxage)
+                value = await self.client.read(
+                    circuit, message, maxage, READ_INDEX.get((circuit, message))
+                )
                 fehlversuche = 0
             except EbusdCommandError as err:
                 # Keine Verzögerung, sondern eine sofortige Antwort: dieses
@@ -437,9 +439,39 @@ class AuromaticCoordinator(DataUpdateCoordinator[dict[str, dict[str, str]]]):
             )
             await self.async_read_participants()
 
+        await self._read_heard(data)
         await self._read_outside_queue(data)
         self._bridge_gaps(data)
         return data
+
+    async def _read_heard(self, data: dict[str, dict[str, str]]) -> None:
+        """Die Telegramme übernehmen, die das Bedienteil von selbst abfragt.
+
+        `find` liefert sie auch, sagt aber nichts über ihr Alter: verstummt das
+        Bedienteil, stünde dort für immer der letzte Wert. `read -m` antwortet
+        aus dem Zwischenspeicher, solange der Wert jung genug ist, und fragt
+        sonst selbst. Kommt gar nichts, fällt das Register aus den Daten, und
+        `_bridge_gaps` macht nach Ablauf der Frist `unavailable` daraus.
+        """
+        stumm = False
+        for (circuit, message), maxage in READ_HEARD.items():
+            if circuit in self._unknown_circuits:
+                continue
+            value = None
+            if not stumm:
+                try:
+                    value = await self.client.read(circuit, message, maxage)
+                except EbusdCommandError as err:
+                    _LOGGER.debug("%s %s nicht lesbar: %s", circuit, message, err)
+                except EbusdError as err:
+                    # Keine Verbindung: jeder weitere Versuch liefe in
+                    # denselben Zeitablauf.
+                    _LOGGER.debug("%s %s nicht lesbar: %s", circuit, message, err)
+                    stumm = True
+            if value is None:
+                data.get(circuit, {}).pop(message, None)
+            else:
+                data.setdefault(circuit, {})[message] = value
 
     async def _read_outside_queue(self, data: dict[str, dict[str, str]]) -> None:
         """Die Register frisch halten, die nicht in die Warteschlange gehören.
@@ -461,9 +493,15 @@ class AuromaticCoordinator(DataUpdateCoordinator[dict[str, dict[str, str]]]):
         now = time.monotonic()
         for key, maxage in READ_MAXAGE.items():
             circuit, message = key
+            if key in READ_INDEX:
+                # `find` zeigt hier den Platz, den zuletzt irgendjemand gelesen
+                # hat, mit dem Index davor. Es gilt nur der eigene Wert.
+                data.get(circuit, {}).pop(message, None)
             if now >= self._read_due.get(key, 0.0):
                 try:
-                    value = await self.client.read(circuit, message, maxage)
+                    value = await self.client.read(
+                        circuit, message, maxage, READ_INDEX.get(key)
+                    )
                 except EbusdError as err:
                     _LOGGER.debug("%s %s nicht lesbar: %s", circuit, message, err)
                     value = None
@@ -541,26 +579,16 @@ class AuromaticCoordinator(DataUpdateCoordinator[dict[str, dict[str, str]]]):
         data = {name: dict(values) for name, values in (self.data or {}).items()}
         # Kam kein Lesewert zurück, gilt der geschriebene: ebusd hat den
         # Schreibvorgang quittiert. Der nächste Abruf korrigiert das ohnehin.
-        data.setdefault(circuit, {})[read_message] = value if confirmed is None else confirmed
+        # Nur wo Lese- und Schreibname gleich sind: in eine Sammelnachricht
+        # gehört kein einzelner Wert, dort bleibt bis dahin der alte Stand.
+        if confirmed is not None:
+            data.setdefault(circuit, {})[read_message] = confirmed
+        elif read_message == write_message:
+            data.setdefault(circuit, {})[read_message] = value
 
         if effect is not None:
             await self._read_effect(data, effect)
 
-        self.async_set_updated_data(data)
-
-    async def async_broadcast(self, telegram: str, effect: tuple[str, str]) -> None:
-        """Ein festes Broadcast-Telegramm senden und seine Wirkung nachlesen.
-
-        Nur Telegramme aus const.BROADCASTS -- jedes andere wird abgewiesen,
-        bevor es den Bus erreicht. Ein Broadcast hat keine Lesenachricht, die
-        ihn bestätigt; was er bewirkt hat, steht allein in `effect`, und das
-        wird wie beim Schreiben einmal frisch gelesen (Invariante 7).
-        """
-        if telegram not in BROADCASTS:
-            raise ValueError(f"Telegramm nicht freigegeben: {telegram}")
-        await self.client.broadcast(telegram)
-        data = {name: dict(values) for name, values in (self.data or {}).items()}
-        await self._read_effect(data, effect)
         self.async_set_updated_data(data)
 
     async def _read_effect(
@@ -594,6 +622,15 @@ class AuromaticCoordinator(DataUpdateCoordinator[dict[str, dict[str, str]]]):
         message: str,
         index: int = 0,
         status_index: int | None = None,
+        status_message: str | None = None,
     ) -> str | None:
-        """Aufbereiteten Einzelwert holen, oder None wenn er nicht taugt."""
+        """Aufbereiteten Einzelwert holen, oder None wenn er nicht taugt.
+
+        Mit `status_message` steht der Fühlerstatus in einem anderen Register
+        als der Wert (siehe CircuitMixin).
+        """
+        if status_message is not None:
+            if self.value(circuit, status_message, 0, status_index) is None:
+                return None
+            status_index = None
         return parse_field((self.data or {}).get(circuit, {}).get(message), index, status_index)

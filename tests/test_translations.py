@@ -35,10 +35,11 @@ _poll_spec.loader.exec_module(poll_module)
 poll_set = poll_module.POLL_SET
 poll_exempt = set(poll_module.POLL_EXEMPT)
 read_maxage = set(poll_module.READ_MAXAGE)
+read_heard = set(poll_module.READ_HEARD)
 
 # Plattform -> Modul. water_heater fehlt bewusst: seine Entität ist das
 # Hauptmerkmal des Geräts und trägt deshalb keinen eigenen Namen.
-PLATFORMS = ("sensor", "binary_sensor", "select", "number", "switch")
+PLATFORMS = ("sensor", "binary_sensor", "select", "number")
 
 # Die ebusd-Definitionen der Enum-Sensoren, wortgetreu aus `ebusctl find -f`
 # an der Anlage (2026-11-05 und 2026-11-11). Die Optionsliste muss jeden Wert
@@ -179,7 +180,7 @@ def used_messages() -> set[tuple[str, str]]:
                 # gelesen wie `message` und muss deshalb genauso angemeldet
                 # sein -- sonst fiele es still aus der Warteschlange und die
                 # Summe haenge fuer immer am letzten bekannten Rest.
-                for name in ("message", "plus_message"):
+                for name in ("message", "plus_message", "status_message"):
                     wert = fields.get(name)
                     if isinstance(wert, ast.Constant):
                         found.add((circuit.value, wert.value))
@@ -232,7 +233,11 @@ def main() -> int:
         # Vollständigkeitsprüfung zählen sie deshalb wie angemeldet.
         check("Nichts doppelt geholt", poll.isdisjoint(read_maxage),
               f"{len(read_maxage)} Register außerhalb der Warteschlange")
-        poll |= read_maxage
+        # Dasselbe gilt für das, was das Bedienteil von selbst abfragt.
+        check("Mitgehörtes nicht angemeldet",
+              (poll | read_maxage).isdisjoint(read_heard),
+              f"{len(read_heard)} Telegramme")
+        poll |= read_maxage | read_heard
         # Ein Register darf nur dann fehlen, wenn es in POLL_EXEMPT steht --
         # dort mit Grund, denn jede Ausnahme ist eine Entscheidung: schreibende
         # Nachrichten lassen sich nicht pollen, nicht angeschlossene Fuehler
@@ -272,7 +277,7 @@ def main() -> int:
         # Integration ohnehin führt -- sonst landete ein Wert im Datenbestand,
         # den kein Abruf je erneuert, und die Anzeige fröre auf dem Stand der
         # letzten Benutzeraktion ein.
-        gefuehrt = {(c, msg) for c, msgs in poll_set.items() for msg in msgs} | read_maxage
+        gefuehrt = {(c, msg) for c, msgs in poll_set.items() for msg in msgs} | read_maxage | read_heard
         wirkungen = 0
         for platform in PLATFORMS:
             tree = ast.parse((ROOT / f"{platform}.py").read_text())
@@ -359,6 +364,23 @@ def main() -> int:
         # des Reglers, und sie soll auffallen, wenn sie sich schliesst.
         written = 0
         used_exceptions: set[tuple[str, str, str]] = set()
+        # water_heater hat keine Beschreibungsklasse -- seine beiden
+        # Schreibaufrufe stehen als Literale im Code.
+        wh = ast.parse((ROOT / "water_heater.py").read_text())
+        for node in ast.walk(wh):
+            if not isinstance(node, ast.Call):
+                continue
+            if getattr(node.func, "attr", "") != "_write" or len(node.args) != 3:
+                continue
+            write_message, _, read_message = node.args
+            if not isinstance(write_message, ast.Constant):
+                continue
+            exception = ("hwc", read_message.value, write_message.value)
+            if exception in const.WRITE_EXCEPTIONS:
+                used_exceptions.add(exception)
+                continue
+            check(f"water_heater.{read_message.value}: Schreibname = Lesename",
+                  write_message.value == read_message.value, read_message.value)
         for platform in PLATFORMS:
             for circuit, key, message, write_message in write_paths(platform):
                 written += 1
@@ -378,20 +400,6 @@ def main() -> int:
         check("keine Ausnahme auf Vorrat",
               not (set(const.WRITE_EXCEPTIONS) - used_exceptions),
               f"{len(const.WRITE_EXCEPTIONS)} Ausnahmen, alle benutzt")
-
-        # water_heater hat keine Beschreibungsklasse -- seine beiden
-        # Schreibaufrufe stehen als Literale im Code.
-        wh = ast.parse((ROOT / "water_heater.py").read_text())
-        for node in ast.walk(wh):
-            if not isinstance(node, ast.Call):
-                continue
-            if getattr(node.func, "attr", "") != "_write" or len(node.args) != 3:
-                continue
-            write_message, _, read_message = node.args
-            if not isinstance(write_message, ast.Constant):
-                continue
-            check(f"water_heater.{read_message.value}: Schreibname = Lesename",
-                  write_message.value == read_message.value, read_message.value)
 
         # Die Auswahl steht seit dem Zirkulationskreis in den Beschreibungen
         # (nicht jeder Kreis kennt dieselben Stufen) und wird oben schon
@@ -434,27 +442,6 @@ def main() -> int:
         for platform in (*PLATFORMS, "water_heater"):
             source = (ROOT / f"{platform}.py").read_text()
             check(f"{platform}: PARALLEL_UPDATES gesetzt", "PARALLEL_UPDATES" in source)
-
-        # Rohe Telegramme an den ebusd-Definitionen vorbei: nur die aus
-        # const.BROADCASTS, jedes mit Grund und jedes auch benutzt. Ein
-        # Schalter, der eine Konstante nennt, die es dort nicht gibt, fiele
-        # sonst erst auf, wenn der Koordinator ihn zur Laufzeit abweist.
-        used_telegrams: set[str] = set()
-        tree = ast.parse((ROOT / "switch.py").read_text())
-        for node in ast.walk(tree):
-            if not (isinstance(node, ast.Call)
-                    and getattr(node.func, "id", "").endswith("Description")):
-                continue
-            fields = {kw.arg: kw.value for kw in node.keywords if kw.arg}
-            for name in ("telegram_on", "telegram_off"):
-                value = fields.get(name)
-                telegram = getattr(const, getattr(value, "id", ""), None)
-                check(f"switch.{fields['key'].value}.{name}: freigegeben",
-                      telegram in const.BROADCASTS, str(telegram))
-                used_telegrams.add(telegram)
-        for telegram, reason in const.BROADCASTS.items():
-            check(f"Broadcast {telegram}: begründet und benutzt",
-                  bool(reason) and telegram in used_telegrams, reason)
 
         sensors = descriptions("sensor")
         for key, line in ENUM_DEFINITIONS.items():

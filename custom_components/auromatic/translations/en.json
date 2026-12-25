@@ -51,14 +51,26 @@
       "boiler_pump_starts": {
         "name": "Pump cycles"
       },
-      "service_hours": {
-        "name": "Hours until service"
-      },
       "ignition_failures": {
         "name": "Ignition failures"
       },
       "modulation_desired": {
         "name": "Desired modulation"
+      },
+      "flow_setpoint": {
+        "name": "Boiler flow setpoint (d.5)"
+      },
+      "flow_knob": {
+        "name": "Heating control knob"
+      },
+      "fan_speed": {
+        "name": "Fan speed (d.34)"
+      },
+      "burner_time_hwc": {
+        "name": "Burner run time hot water"
+      },
+      "last_error": {
+        "name": "Latest fault memory entry"
       },
       "remaining_block_time": {
         "name": "Remaining burner anti-cycling time (d.67)"
@@ -110,17 +122,6 @@
       "mixer_duty_cycle": {
         "name": "Mixer duty cycle"
       },
-      "mode_state": {
-        "name": "Controller state",
-        "state": {
-          "auto": "Auto",
-          "on": "Heating",
-          "eco": "Eco",
-          "low": "Set-back",
-          "off": "Off",
-          "disabled": "Disabled"
-        }
-      },
       "circulation_mode_state": {
         "name": "Controller state",
         "state": {
@@ -166,14 +167,8 @@
       "sol_protection_start": {
         "name": "Collector protection threshold"
       },
-      "sol_protection_hysteresis": {
-        "name": "Collector protection hysteresis"
-      },
       "sol_max_load": {
         "name": "Maximum storage loading temperature"
-      },
-      "coll_temp_min": {
-        "name": "Minimum collector temperature"
       },
       "sol_flow_rate": {
         "name": "Flow rate"
@@ -205,11 +200,6 @@
         "name": "Solar yield last year"
       }
     },
-    "switch": {
-      "one_time_load": {
-        "name": "One-time cylinder charge"
-      }
-    },
     "binary_sensor": {
       "flame": {
         "name": "Flame"
@@ -237,9 +227,6 @@
       },
       "frost_protection": {
         "name": "Frost protection"
-      },
-      "collector_protection": {
-        "name": "Collector protection"
       }
     },
     "select": {

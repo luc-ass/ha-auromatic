@@ -22,8 +22,8 @@ from .entity import AuromaticEntity, CircuitDescription, async_add_available
 PARALLEL_UPDATES = 1
 
 DESCRIPTION = CircuitDescription(
-    key="hot_water", circuit="hwc", message="Storage1Sensor2",
-    status_field=1, name=None,
+    key="hot_water", circuit="hwc", message="Status", field=2,
+    status_message="Storage1Sensor2", status_field=1, name=None,
 )
 
 
@@ -71,7 +71,7 @@ class AuromaticWaterHeater(AuromaticEntity, WaterHeaterEntity):
 
     @property
     def current_operation(self) -> str | None:
-        raw = self.coordinator.value("hwc", "OperatingMode2")
+        raw = self.coordinator.value("hwc", "Mode", 1)
         return raw if raw in HWC_MODE_OPTIONS else None
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
@@ -81,7 +81,7 @@ class AuromaticWaterHeater(AuromaticEntity, WaterHeaterEntity):
         await self._write("TempDesired2", f"{temperature:.1f}", "TempDesired2")
 
     async def async_set_operation_mode(self, operation_mode: str) -> None:
-        await self._write("OperatingMode2", operation_mode, "OperatingMode2")
+        await self._write("OperatingMode2", operation_mode, "Mode")
 
     async def _write(self, message: str, value: str, read_message: str) -> None:
         """Schreiben geht auf das r;w-Register selbst, nicht auf die
