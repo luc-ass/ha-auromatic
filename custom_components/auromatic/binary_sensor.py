@@ -24,14 +24,6 @@ def _is_on(raw: str) -> bool:
     return raw.split(";")[0] == "on"
 
 
-def _is_running(raw: str) -> bool:
-    """Die Einschaltdauer der Kollektorpumpe ist an dieser Anlage kein
-    Modulationsgrad: der Regler meldet 100 für ein und 0 für aus. Als
-    Prozentsensor stand dort eine Kennzahl, die es gar nicht gibt.
-    """
-    return raw.split(";")[0].strip() not in ("", "-", "0")
-
-
 def _boiler_pump_running(raw: str) -> bool:
     """`bai Status01` Feld 6: der Pumpenstatus des Kessels.
 
@@ -66,6 +58,12 @@ def _storage_loading(raw: str) -> bool:
     """`hwc Status` Feld 2: Speicherladung durch die Therme."""
     parts = raw.split(";")
     return len(parts) > 1 and parts[1].strip() == "on"
+
+
+def _solar_loading(raw: str) -> bool:
+    """`sc Status21` Feld 3: wer den Speicher lädt (off, solar, boiler)."""
+    parts = raw.split(";")
+    return len(parts) > 2 and parts[2].strip() == "solar"
 
 
 def _has_error(raw: str) -> bool:
@@ -144,8 +142,11 @@ BINARY_SENSORS: tuple[AuromaticBinaryDescription, ...] = (
         is_on_fn=_mixer_pump_on,
     ),
     AuromaticBinaryDescription(
-        key="pump", circuit="sc", message="SolCollPumpED1",
-        device_class=BinarySensorDeviceClass.RUNNING, is_on_fn=_is_running,
+        # Aus der Solaranzeige des Bedienteils statt aus `SolCollPumpED1`: alle
+        # 18 s mitgehört statt einzeln abgefragt. Am 2026-12-24 über sechs
+        # Pumpenläufe verglichen. Braucht die ergänzten Definitionen.
+        key="pump", circuit="sc", message="Status21",
+        device_class=BinarySensorDeviceClass.RUNNING, is_on_fn=_solar_loading,
     ),
     AuromaticBinaryDescription(
         # `hwc Status` Feld 2: `on`, solange die Therme den Speicher lädt. Am

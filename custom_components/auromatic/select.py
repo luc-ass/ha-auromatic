@@ -32,7 +32,9 @@ class AuromaticSelectDescription(SelectEntityDescription, CircuitMixin):
 
 SELECTS: tuple[AuromaticSelectDescription, ...] = (
     AuromaticSelectDescription(
-        key="mode", circuit="hc", message="OperatingMode",
+        # Wie beim Mischerkreis. `hc Mode` braucht die ergänzten Definitionen
+        # (README, „Zusätzliche ebusd-Definitionen").
+        key="mode", circuit="hc", message="Mode", field=1,
         write_message="OperatingMode", options=[*MODE_OPTIONS],
     ),
     AuromaticSelectDescription(

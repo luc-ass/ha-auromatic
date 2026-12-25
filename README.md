@@ -152,6 +152,15 @@ wortgetreue `ebusctl`-Antworten der echten Anlage gegen einen Fake-ebusd;
 bleiben, etwa eine Entität ohne Namenseintrag oder ein Register, das gelesen,
 aber nie bei ebusd angemeldet wird.
 
+## Zusätzliche ebusd-Definitionen
+
+Ab 0.3.8b4 liest die Integration `hc Mode` (Betriebsart Heizkreis) und
+`sc Status21` (Kollektorpumpe). Beide fehlen noch in den öffentlichen
+Definitionen und sind als
+[PR #788](https://github.com/john30/ebusd-configuration/pull/788) eingereicht.
+Bis dahin braucht ebusd sie über `--configpath`; ohne sie bleiben die
+Betriebsart des Heizkreises und die Kollektorpumpe `unavailable`.
+
 ## Neue Version veröffentlichen
 
 HACS bietet den Anwendern die GitHub-*Releases* an. Ein Release braucht deshalb

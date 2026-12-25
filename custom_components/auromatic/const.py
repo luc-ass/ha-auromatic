@@ -116,6 +116,7 @@ WRITE_EXCEPTIONS: Final[dict[tuple[str, str, str], str]] = {
     # (READ_HEARD in poll.py). Dass Feld 2 dieselbe Betriebsart zeigt, ist an
     # der Anlage abgelesen: mc `off`/`off` (2026-09-01) und `on`/`on`
     # (2026-12-25), hwc `auto`/`auto`.
+    ("hc", "Mode", "OperatingMode"): "gelesen aus dem mitgehörten Telegramm, geschrieben einfeldrig",
     ("mc", "Mode", "OperatingMode"): "gelesen aus dem mitgehörten Telegramm, geschrieben einfeldrig",
     ("hwc", "Mode", "OperatingMode2"): "gelesen aus dem mitgehörten Telegramm, geschrieben einfeldrig",
 }

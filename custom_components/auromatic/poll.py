@@ -32,9 +32,9 @@ Daraus die drei Stufen unten:
 * `POLL_SETTING` (9) -- Sollwerte, Konfiguration und Zählerstände. Sie ändern
   sich selten, und niemand wartet auf sie.
 
-Mit 16 Registern auf 1, 6 auf 3 und 36 auf 9 ergeben sich 22,00 Anteile:
-bei `--pollinterval=3` (real 4 s) kommt ein Messwert rund alle 88 Sekunden an die
-Reihe, bei der Voreinstellung (real 6 s) alle 132 -- bei unveränderter Buslast gegenüber den 156
+Mit 15 Registern auf 1, 5 auf 3 und 36 auf 9 ergeben sich 20,67 Anteile:
+bei `--pollinterval=3` (real 4 s) kommt ein Messwert rund alle 83 Sekunden an die
+Reihe, bei der Voreinstellung (real 6 s) alle 124 -- bei unveränderter Buslast gegenüber den 156
 Nachrichten von vorher.
 
 Nachgemessen an einem vollen Tag (2026-09-02, 16 h Laufzeit, damals noch
@@ -88,8 +88,8 @@ und `hc Currenterror`. Entfallen sind auch vier Register ohne Entität:
 25,22 Anteile, 151 Sekunden bei real 6 s je Abfrage.
 
 Mit 0.3.8b4 fiel `hc Hc1PumpPort` heraus (Ausgang nicht belegt), Systemzustand,
-Ventil MA und Zirkulationspumpe stehen auf Stufe 3, das Warmwassersoll auf 9:
-22,00 Anteile. Die Stufe 9 kommt nach der Anmeldung als Block an die Reihe, rund
+Ventil MA und Zirkulationspumpe stehen auf Stufe 3, das Warmwassersoll auf 9.
+`hc OperatingMode` und `sc SolCollPumpED1` werden mitgehört: 20,67 Anteile. Die Stufe 9 kommt nach der Anmeldung als Block an die Reihe, rund
 alle neun Runden -- wer den Takt misst, muss länger als eine halbe Stunde messen.
 
 **Der Poll-Satz muss vollständig sein.** Steht ein Register hier nicht drin,
@@ -195,6 +195,9 @@ READ_HEARD: Final[dict[tuple[str, str], int]] = {
     ("hc", "SumFlowSensor"): 120,
     # Den fragt das Bedienteil nur alle zwei Minuten ab.
     ("hc", "Currenterror"): 300,
+    # Nur mit den ergänzten Definitionen (README): alle 20 und alle 18 s.
+    ("hc", "Mode"): 120,
+    ("sc", "Status21"): 120,
 }
 
 # Register aus READ_MAXAGE, die im Master-Teil einen Index verlangen, und der
@@ -325,7 +328,6 @@ POLL_SET: Final[dict[str, dict[str, int]]] = {
         "TempDesired": POLL_SETTING,
         "TempDesiredLow": POLL_SETTING,
         "HeatingCurve": POLL_SETTING,
-        "OperatingMode": POLL_CONTROL,
         "FlowTempMax": POLL_SETTING,
     },
     "mc": {
@@ -370,8 +372,6 @@ POLL_SET: Final[dict[str, dict[str, int]]] = {
         "Storage4Sensor3": POLL_MEASURED,
         "SumBackflowSensor": POLL_MEASURED,
         "YieldSensor": POLL_MEASURED,
-        # Die Kollektorpumpe schaltet in Minuten, nicht in Stunden.
-        "SolCollPumpED1": POLL_MEASURED,
         # Ausgang MA, das Ventil der Heizungsunterstützung. Es schaltet nach
         # Temperaturdifferenz, also jederzeit.
         # Auf Stufe 3: im Winter schaltet es wochenlang gar nicht.
