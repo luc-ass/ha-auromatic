@@ -21,7 +21,7 @@ Instanz gezeigt. Von innen heißt ebusd `2ad9b828-ebusd:8888`.
 ## Tests
 
 ```
-python3 tests/test_ebusd.py         # 79 Prüfungen, braucht kein Home Assistant
+python3 tests/test_ebusd.py         # 87 Prüfungen, braucht kein Home Assistant
 python3 tests/test_translations.py  # 598 Prüfungen, braucht kein Home Assistant
 ```
 

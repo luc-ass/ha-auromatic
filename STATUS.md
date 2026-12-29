@@ -2084,6 +2084,14 @@ ohne HA-Installation.
    ha-organisation). **Heißen die Nachrichten nach der Übernahme anders, müssen
    `hc Mode` und `sc Status21` hier mitziehen, bevor `--configpath` entfällt.**
 
+   **0.3.8b5** (2026-12-29): Feld 3 von
+   `sc Status21` ist ein Bitfeld (1 Solar, 2 Therme, 4 Ventil MA offen). Am
+   2026-12-28 lief die Kollektorpumpe 12:33–12:41 bei offenem Ventil, das
+   Telegramm zeigte 5, die Entität blieb aus. `_solar_loading` wertet jetzt
+   Bit 0 aus. Die Namen für 4 und 5 stehen in PR #788 und in der eigenen
+   Definition, geladen erst nach dem nächsten Neustart von ebusd. Die
+   Integration kommt mit beiden Fassungen zurecht.
+
    **Noch am Gerät zu prüfen:** ob `mc Mode` und `hwc Mode` direkt nach dem
    Umschalten schon die neue Betriebsart zeigen. Sonst springt die Auswahl
    zurück, bis das nächste Telegramm kommt (höchstens rund 40 s).

@@ -61,9 +61,20 @@ def _storage_loading(raw: str) -> bool:
 
 
 def _solar_loading(raw: str) -> bool:
-    """`sc Status21` Feld 3: wer den Speicher lädt (off, solar, boiler)."""
+    """`sc Status21` Feld 3: Bit 0, die Kollektorpumpe läuft.
+
+    Das Feld ist ein Bitfeld: 1 Solar, 2 Therme, 4 Ventil MA offen. ebusd gibt
+    bekannte Werte als Namen aus (`solar`, `solar_heatingsupport`), alle
+    anderen als Zahl. Am 2026-12-28 stand dort bei offenem Ventil 5, und der
+    Pumpenlauf fehlte, weil nur mit `solar` verglichen wurde.
+    """
     parts = raw.split(";")
-    return len(parts) > 2 and parts[2].strip() == "solar"
+    if len(parts) < 3:
+        return False
+    source = parts[2].strip()
+    if source.isdigit():
+        return bool(int(source) & 1)
+    return source.split("_")[0] == "solar"
 
 
 def _has_error(raw: str) -> bool:

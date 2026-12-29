@@ -12,6 +12,7 @@ nicht vorhandener Kaskadenkessel.
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import datetime
 import importlib.util
@@ -581,10 +582,36 @@ async def run() -> None:
     server.close()
 
 
+def check_solar_loading() -> None:
+    """`sc Status21` Feld 3 als Bitfeld, Telegramme vom 2026-12-28.
+
+    binary_sensor.py braucht Home Assistant, deshalb wird nur die eine
+    Funktion aus dem Quelltext geholt.
+    """
+    path = _MODULE.with_name("binary_sensor.py")
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    func = next(n for n in tree.body
+                if isinstance(n, ast.FunctionDef) and n.name == "_solar_loading")
+    scope: dict = {}
+    exec(compile(ast.Module([func], []), str(path), "exec"), scope)  # noqa: S102
+    for raw, expected, label in (
+        ("19;off;off;42;0", False, "nichts aktiv"),
+        ("34;off;solar;45;35", True, "Pumpe allein"),
+        ("28;off;boiler;46;0", False, "Therme lädt"),
+        ("28;off;4;46;0", False, "nur Ventil MA"),
+        ("42;off;5;45;100", True, "Pumpe und Ventil MA"),
+        ("28;off;heatingsupport;46;0", False, "nur Ventil MA, benannt"),
+        ("42;off;solar_heatingsupport;45;100", True, "Pumpe und Ventil MA, benannt"),
+        ("", False, "leere Antwort"),
+    ):
+        check("Kollektorpumpe", scope["_solar_loading"](raw) is expected, label)
+
+
 def main() -> int:
     print("=== auroMATIC: ebusd-Anbindung ===")
     try:
         asyncio.run(asyncio.wait_for(run(), 20))
+        check_solar_loading()
     except AssertionError as err:
         print(f"\nFEHLGESCHLAGEN: {err}")
         return 1
