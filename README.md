@@ -172,7 +172,7 @@ installiert und bietet dasselbe Update immer wieder an.
 ## Stand
 
 Lesender Teil, Betriebsartensteuerung, Sollwerte, Warmwasser, Zirkulation und
-der Wärmeerzeuger sind gebaut. Noch offen: `climate`-Entitäten (brauchen verknüpfte Raumsensoren — das
-eingebaute Bedienteil hängt im Heizungsraum und taugt nicht als Führungsgröße)
-und die bedarfsgeführte Regelung der Fußbodenheizung über die Ventilstellungen
+der Wärmeerzeuger sind gebaut. `climate`-Entitäten gibt es bewusst nicht: Der
+Regler führt den Vorlauf nach der Außentemperatur, sein Raumsoll verschiebt nur
+die Heizkurve und regelt keinen Raum. Noch offen: die bedarfsgeführte Regelung der Fußbodenheizung über die Ventilstellungen
 aus Homematic IP.

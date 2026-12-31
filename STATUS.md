@@ -1368,12 +1368,16 @@ ohne HA-Installation.
 
 ## 5. Offene Punkte
 
-1. **`climate` bleibt der nächste inhaltliche Schritt** -- siehe Punkt 2.
+1. ~~**`climate` bleibt der nächste inhaltliche Schritt**~~ -- verworfen, siehe
+   Punkt 2.
    Alle Schreibpfade sind am Gerät geprüft, hier ist nichts mehr offen.
-2. **`climate`-Entitäten.** Brauchen je Heizkreis einen HA-Sensor als
-   Ist-Temperatur, weil der Regler keine brauchbare Raumtemperatur liefert.
-   Kandidaten sind die Homematic-IP-Raumthermostate. Bis dahin bleiben
-   Betriebsart und Sollwerte getrennte Entitäten.
+2. ~~**`climate`-Entitäten.**~~ **Verworfen am 2026-12-31** (Entscheidung des
+   Benutzers). Der Regler regelt keinen Raum: sein Raumsoll verschiebt nur die
+   Heizkurve. Die Räume regelt Homematic IP mit eigenen Thermostaten, sieben
+   am Mischerkreis und drei am Heizkreis -- kein einzelner Fühler taugt als
+   Ist-Temperatur. Eine Karte mit Soll und Ist sähe im Urlaub nach einer
+   Störung aus, und „auf 23 Grad" höbe den Vorlauf an statt den Raum zu
+   heizen. Betriebsart und Sollwerte bleiben getrennte Entitäten.
 3. **Bedarfsgeführte Fußbodenheizung.** Ventilstellungen kommen über die
    Homematic-IP-HCU-Integration. Geplant: Bedarf → `auto`, kein Bedarf →
    `low`, mit Totzone und Mindestabstand zwischen Schaltvorgängen (Trägheit
