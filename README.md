@@ -164,8 +164,8 @@ Betriebsart des Heizkreises und die Kollektorpumpe `unavailable`.
 ## Neue Version veröffentlichen
 
 HACS bietet den Anwendern die GitHub-*Releases* an. Ein Release braucht deshalb
-zweierlei, und zwar gleichlautend: das Tag (`v0.3.8b5`) und das Feld `version` in
-`custom_components/auromatic/manifest.json` (`0.3.8b5`). Weichen sie voneinander
+zweierlei, und zwar gleichlautend: das Tag (`v0.3.8b6`) und das Feld `version` in
+`custom_components/auromatic/manifest.json` (`0.3.8b6`). Weichen sie voneinander
 ab, lädt HACS zwar die Dateien, meldet aber weiter die alte Version als
 installiert und bietet dasselbe Update immer wieder an.
 
