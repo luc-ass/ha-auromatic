@@ -21,8 +21,8 @@ Instanz gezeigt. Von innen heißt ebusd `2ad9b828-ebusd:8888`.
 ## Tests
 
 ```
-python3 tests/test_ebusd.py         # 87 Prüfungen, braucht kein Home Assistant
-python3 tests/test_translations.py  # 598 Prüfungen, braucht kein Home Assistant
+python3 tests/test_ebusd.py         # 101 Prüfungen, braucht kein Home Assistant
+python3 tests/test_translations.py  # 601 Prüfungen, braucht kein Home Assistant
 ```
 
 `test_ebusd.py` spielt wortgetreue `ebusctl`-Antworten der echten Anlage gegen
@@ -88,10 +88,17 @@ Wo eine Prüfung Heizkreis und Mischerkreis unterscheiden muss, darf sie nicht
    übrigen schneller. `READ_MAXAGE` ist die dritte Möglichkeit: nicht in der
    Warteschlange, aber trotzdem frisch, weil der Koordinator sie selbst mit
    `read -m` holt. `READ_HEARD` ist die vierte: Telegramme, die das Bedienteil
-   von selbst abfragt. Jedes gelesene Register muss in genau einer der vier
-   Listen stehen.
+   von selbst abfragt. `READ_ACTIVE` ist die fünfte: Zustände, die bei jedem
+   Abruf wirklich vom Bus geholt werden, ein Telegramm je Minute und Eintrag —
+   nur für die Flamme. Jedes gelesene Register muss in genau einer der fünf
+   Listen stehen. Verschwindet das Gerät selbst vom Bus, bleibt die Poll-Liste
+   vollständig und die Werte stehen trotzdem still; dafür gibt es die Fristen
+   in `STALE_LIMITS`. Sie hängen am Takt der Warteschlange und müssen mit,
+   wenn der Poll-Satz deutlich wächst.
 7. **Ein Roundtrip pro Kreis** über `find` statt einer Leseanfrage je Register.
-   Der eBUS ist langsam; `find` liest nur den Cache von ebusd. Drei Ausnahmen,
+   Der eBUS ist langsam; `find` liest nur den Cache von ebusd. Ein zweites
+   `find -d -vvv` je Kreis holt das Alter der Werte, ebenfalls nur aus dem
+   Cache. Drei Ausnahmen,
    alle eng begrenzt: nach einem Schreibvorgang ein `read -f` auf die
    zugehörige Lesenachricht — der Cache steht dort sonst bis zum nächsten Poll
    auf dem alten Wert und die Oberfläche springt zurück; nur nach
@@ -102,7 +109,7 @@ Wo eine Prüfung Heizkreis und Mischerkreis unterscheiden muss, darf sie nicht
    Warteschlange — gemessene 82 Sekunden später. Und für die Register aus
    `READ_MAXAGE` ein `read -m`, das ebusd aus dem Zwischenspeicher beantwortet
    — auf den Bus geht es dort höchstens einmal je Höchstalter. Dasselbe gilt
-   für `READ_HEARD`.
+   für `READ_HEARD`. Bewusst anders ist nur `READ_ACTIVE`.
 
 8. **Entitäten entstehen nicht nur beim Setup.** Nachgelegt wird, sobald ein
    Register zum ersten Mal antwortet -- `entity.async_add_available`, das

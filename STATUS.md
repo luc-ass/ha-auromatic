@@ -879,7 +879,7 @@ Koordinator ab (`root_device_id`).
 - ebusd-Protokollschicht gegen wortgetreue Antwortdaten der Anlage
   (`tests/test_ebusd.py`, 69 Prüfungen).
 - Vollständigkeit von Übersetzungen und Icons gegen den Entitätsbestand
-  (`tests/test_translations.py`, 598 Prüfungen), dazu die Prüfung, dass kein
+  (`tests/test_translations.py`, 601 Prüfungen), dazu die Prüfung, dass kein
   Aufruf eine von HA als veraltet geführte Geräteangabe verwendet.
 - Dataclass-Komposition der Description-Klassen (Mehrfachvererbung mit
   `frozen=True, kw_only=True`) gegen strukturgleiche Nachbauten.
@@ -1425,7 +1425,10 @@ ohne HA-Installation.
    Schreiben ein optionales Feature ist (`CalendarEntityFeature.CREATE_EVENT`),
    also read-only sein darf. Nur ist die Optik eine Kalenderansicht, kein
    Wochenraster. Bis dahin werden die Zeitfenster am Regler selbst gesetzt.
-8. **Verdrahtung der Zirkulationspumpe.** Der Regelweg steht und ist geprüft,
+8. ~~**Verdrahtung der Zirkulationspumpe.**~~ **Erledigt:** die Pumpe läuft über
+   den Regler. Am 2026-12-20 stieg die Leistung der Heizung beim Einschalten der
+   Betriebsart um 23–24 W und fiel beim Ausschalten wieder (gemessen am Shelly,
+   `~/Projects/ha-organisation/docs/heizung.md`). Der Stand davor: Der Regelweg steht und ist geprüft,
    die Pumpe hängt aber noch an ihrer externen Steuerung. Nach dem Rückbau auf
    den ZP-Ausgang ist zu prüfen, ob sie beim Schalten der Betriebsart wirklich
    anläuft — `hwc CirPump2` zeigt nur, was der Regler anfordert. Seit dem
@@ -1482,6 +1485,11 @@ ohne HA-Installation.
    und welche Beschriftung wie bei `HcStarts` auf einer Annahme statt auf einer
    Messung ruht.
 
+   **Flamme umgesetzt am 2026-12-31:** `READ_ACTIVE` in `poll.py`, gelesen bei
+   jedem Abruf mit `read -m 30`, also höchstens etwa eine Minute alt statt bis
+   zu 165 s. Der Statuscode bleibt auf Stufe 9: keine Automation und kein
+   Dashboard nutzt ihn, er dient nur der Fehlersuche (etwa S.53).
+
    Ein zweiter Kandidat ist seit dem 2026-09-15 dazugekommen, und der ist kein
    Zustand, sondern ein Zähler: **`bai HcPumpStarts` kommt nur alle 21 Minuten
    dran**, und damit lässt sich der Blockierschutzlauf (Abschnitt 1) zwar
@@ -1513,7 +1521,7 @@ ohne HA-Installation.
    fehlt wie schon bei der 75 (`-:-`, `-.-.-`), die beiden Einträge lassen
    sich also nicht datieren — nur eingrenzen.
 
-12. **Ein Gerät, das vom Bus verschwindet, muss `unavailable` werden.** Am
+12. ~~**Ein Gerät, das vom Bus verschwindet, muss `unavailable` werden.**~~ Am
    2026-09-10 hatte der Techniker die Therme stromlos. Von 09:34:35 bis
    10:59:25 — 85 Minuten — hat sich daraufhin kein einziger `bai`-Wert mehr
    geändert: Vorlauf 47, Rücklauf 48, Flamme `on`, Wasserdruck 1,612, alles
@@ -1543,6 +1551,35 @@ ohne HA-Installation.
    klären ist der Schwellwert je Prioritätsstufe — Stufe 9 kommt planmäßig
    erst nach 21 Minuten wieder dran, da wären 85 Minuten kein Ausreißer,
    Stufe 1 dagegen sehr wohl.
+
+   **Umgesetzt und installiert am 2026-12-31, der echte Ausfall ist noch nicht
+   nachgewiesen.** Seit 0.3.8b6. Der
+   Koordinator holt je Kreis zusätzlich `find -d -vvv` (nur Zwischenspeicher)
+   und merkt sich, seit wann `lastup` stillsteht. Nach Ablauf der Frist wird
+   der Wert verworfen (`drop_stale` in `ebusd.py`, `STALE_LIMITS` in
+   `poll.py`):
+
+   | Stufe | höchstes Alter, gemessen 2026-12-31 | Frist |
+   |---|---|---|
+   | 1 | 177 s | 10 min |
+   | 3 | 297 s | 15 min |
+   | 9 | 747 s | 45 min |
+   | `bai SetMode` (mitgehört) | 10 s | 10 min |
+
+   - Das Alter zeigt erst `-vvv`, nicht `-v`, wie oben vermutet
+   - Ein gescheiterter Abruf rückt `lastup` nicht vor (`PollRequest::notify`,
+     Quelltext 26.1)
+   - Verglichen wird, *ob* sich `lastup` bewegt, nicht die Uhrzeit. Nach einem
+     Neustart von Home Assistant beginnt jede Frist deshalb neu
+   - Betroffen war nicht nur die Therme: ist die ganze Heizung stromlos
+     (Notschalter), froren auch die gepollten Werte von Regler und Solar ein
+   - Gelöst ist damit auch das einzelne verlorene Register. `_ensure_polled`
+     vergleicht nur die Anzahl, und am 2026-12-31 standen 57 Einträge in der
+     Liste statt der erwarteten 56 -- ein fehlender fiele dort nicht auf.
+     Neu angemeldet wird es dadurch nicht, aber es steht nicht mehr still
+   - Störungen und Ausfälle meldet seitdem `automation.heizung_storung_melden`
+     (`~/Projects/ha-organisation`)
+   - Offen: der Nachweis am Gerät, etwa beim nächsten Abschalten der Therme
 13. **Die Raumsolltemperatur des Heizkreises steht auf 25 °C — und das ist
    ein Effizienzhebel, kein Komfortwert.** Die Vaillant-Heizkurve ist auf den
    Raumsollwert bezogen: ein um 4 K erhöhter Sollwert schiebt die ganze Kurve
@@ -1872,7 +1909,9 @@ ohne HA-Installation.
      Verrohrung, keine falsche Beschriftung. Der Name bleibt, bis das
      Display etwas anderes zeigt
 
-19. **Einmalige Speicherladung als Button -- nur per Broadcast.** Der Regler
+19. ~~**Einmalige Speicherladung als Button -- nur per Broadcast.**~~ **Erledigt:**
+   als Schalter gebaut (0.3.8b2) und auf Wunsch des Benutzers wieder entfernt
+   (0.3.8b3, siehe Punkt 21). Der Regler
    kennt die Funktion (Bedienungsanleitung 0020094390, Kap. 5.13.3: linken
    Einsteller dreimal drücken, einmal drücken bricht ab; endet von selbst,
    wenn der Speicher den Sollwert erreicht). Am 2026-11-11 mit dem Benutzer
@@ -2092,9 +2131,16 @@ ohne HA-Installation.
    Definition, geladen erst nach dem nächsten Neustart von ebusd. Die
    Integration kommt mit beiden Fassungen zurecht.
 
-   **Noch am Gerät zu prüfen:** ob `mc Mode` und `hwc Mode` direkt nach dem
-   Umschalten schon die neue Betriebsart zeigen. Sonst springt die Auswahl
-   zurück, bis das nächste Telegramm kommt (höchstens rund 40 s).
+   **0.3.8b6** (2026-12-31): Eingefrorene Werte werden `unavailable` (Punkt 12),
+   die Flamme wird bei jedem Abruf gelesen (Punkt 10), 19,67 Anteile. Die
+   bisherige Anmeldung der Flamme in der Poll-Liste verschwindet erst mit dem
+   nächsten Neustart von ebusd.
+
+   **Am Gerät geprüft am 2026-12-31:** `mc Mode`, `hc Mode` und `hwc Mode`
+   zeigen die neue Betriebsart schon beim ersten Lesen, 0,23 s nach dem
+   Schreiben, und bleiben dabei (je acht Lesungen über rund 5 s, in beide
+   Richtungen). Das `read -f` nach dem Schreiben genügt also, die Auswahl
+   springt nicht zurück.
 
 Erledigt am 2026-09-02: die übrigen Solarparameter sind eingebunden (siehe
 Abschnitt 1), und die beiden Beschriftungen stehen nicht mehr auf Verdacht --

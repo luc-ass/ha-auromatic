@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from datetime import date, datetime
 
 _LOGGER = logging.getLogger(__name__)
@@ -21,6 +22,10 @@ _NO_VALUE_PREFIXES = ("no data stored", "ERR:")
 # Nur "ok" ist ein angeschlossener Fühler -- bei "cutoff" wäre der
 # Zahlenwert reiner Müll und darf nicht als Messwert erscheinen.
 VALID_SENSOR_STATES = frozenset({"ok"})
+
+# Der Zeitpunkt der letzten echten Antwort, wie 'find -vvv' ihn ans Zeilenende
+# hängt: "[ZZ=08, lastup=2026-12-31 12:06:39, active read]".
+_LAST_UPDATE = re.compile(r", lastup=(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)[,\]]")
 
 
 class EbusdError(Exception):
@@ -219,6 +224,35 @@ class EbusdClient:
             values.setdefault(key, value)
         return values
 
+    async def last_updates(self, circuit: str) -> dict[str, str]:
+        """Wann die Register eines Kreises zuletzt wirklich geantwortet haben.
+
+        Wie `find` nur aus dem Zwischenspeicher, kein Telegramm auf dem Bus.
+        Ein eigener Befehl, weil '-vvv' auch die Werte anders ausgibt
+        ("press=1.346 bar [Druck];sensor=ok [Fühlerstatus]"). Das Alter
+        erscheint erst ab dem dritten 'v'; '-d' lässt Nachrichten ohne Daten
+        weg.
+
+        ebusd rückt den Zeitpunkt nur bei einer gültigen Antwort vor. Ein
+        gescheiterter Abruf steht dort allein im Protokoll
+        (`PollRequest::notify` in bushandler.cpp, ebusd 26.1).
+
+        Der Zeitpunkt bleibt Text: gebraucht wird nur, *ob* er sich bewegt
+        (siehe drop_stale). Tragen Lese- und Schreibvariante beide einen, gilt
+        der jüngere.
+        """
+        updates: dict[str, str] = {}
+        for line in await self.command(f"find -d -vvv -c {circuit}"):
+            head, sep, rest = line.partition(" = ")
+            names = head.split()
+            # '-c' trifft auch Teile eines Kreisnamens ('sc' in 'scan.08').
+            if not sep or len(names) != 2 or names[0] != circuit:
+                continue
+            if (found := _LAST_UPDATE.search(rest)) is None:
+                continue
+            updates[names[1]] = max(updates.get(names[1], ""), found[1])
+        return updates
+
     async def read(
         self, circuit: str, message: str, maxage: int | None = None,
         index: int | None = None,
@@ -375,6 +409,54 @@ def carry_forward(
             still[(circuit, message)] = since
             current.setdefault(circuit, {})[message] = value
     return still, expired
+
+
+def drop_stale(
+    data: dict[str, dict[str, str]],
+    updates: dict[str, dict[str, str]],
+    seen: dict[tuple[str, str], tuple[str, float]],
+    stale: dict[str, set[str]],
+    limits: dict[tuple[str, str], int],
+    now: float,
+) -> tuple[dict[tuple[str, str], tuple[str, float]], dict[str, set[str]]]:
+    """Werte verwerfen, die ebusd seit Langem nicht mehr erneuert hat.
+
+    Verschwindet ein Gerät vom Bus, liefert `find` seine letzten Werte weiter,
+    beliebig alt. Am 2026-09-10 stand die Flamme so 85 Minuten lang auf `on`,
+    während die Therme stromlos war.
+
+    Gemessen wird mit der eigenen Uhr, wie lange der Zeitpunkt aus
+    `last_updates` schon stillsteht. Die Uhren von ebusd und Home Assistant
+    zu vergleichen, scheitert spätestens an Zeitzone und Sommerzeit. Der
+    Preis: nach einem Neustart von Home Assistant beginnt jede Frist neu.
+
+    `seen` hält je Register den letzten Zeitpunkt und seit wann er gilt,
+    `stale` die verworfenen Register je Kreis. Beurteilt wird nur, was in
+    `limits` steht. Fehlt ein Kreis in `updates`, war sein Alter diesmal nicht
+    lesbar; dann bleibt es beim letzten Urteil -- ein einzelner Fehlschlag darf
+    weder Werte verwerfen noch verworfene zurückholen.
+
+    Ändert `data` an Ort und Stelle und gibt `seen` und `stale` neu zurück.
+    """
+    next_seen = {key: entry for key, entry in seen.items() if key[0] not in updates}
+    next_stale = {
+        circuit: set(messages) for circuit, messages in stale.items()
+        if circuit not in updates
+    }
+    for (circuit, message), limit in limits.items():
+        updated = updates.get(circuit, {}).get(message)
+        if updated is None:
+            continue
+        entry = seen.get((circuit, message))
+        if entry is None or entry[0] != updated:
+            entry = (updated, now)
+        next_seen[(circuit, message)] = entry
+        if now - entry[1] > limit:
+            next_stale.setdefault(circuit, set()).add(message)
+    for circuit, messages in next_stale.items():
+        for message in messages:
+            data.get(circuit, {}).pop(message, None)
+    return next_seen, next_stale
 
 
 def parse_date(raw: str | None) -> date | None:

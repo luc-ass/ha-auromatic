@@ -103,6 +103,30 @@ RESPONSES: dict[str, list[str]] = {
     ],
 }
 
+# Wortgetreu aus 'find -d -vvv -c <kreis>' vom 2026-12-31. Die Werte sehen hier
+# anders aus als bei 'find', und nur hier steht, wann das Register zuletzt
+# geantwortet hat. `PrEnergySumHc1` wird nicht gepollt und war an dem Tag zwei
+# Tage alt -- 'find' gibt seinen Wert trotzdem aus.
+UPDATES: dict[str, list[str]] = {
+    "bai": [
+        "bai Flame = value=on [ZZ=08, lastup=2026-12-31 12:06:39, active read]",
+        "bai PrEnergySumHc1 = value=4294967181 [ZZ=08, lastup=2026-12-29 13:39:05, active read]",
+        "bai SetMode = hcmode=auto [Boiler Modus];flowtempdesired=51.0 °C [Temperatur];"
+        "hwctempdesired=- °C [Temperatur];hwcflowtempdesired=- °C [Temperatur];disablehc=0;"
+        "disablehwctapping=0;disablehwcload=0;remotecontrolhcpump=0;releasebackup=0;"
+        "releasecooling=0 [ZZ=08, lastup=2026-12-31 12:07:22, passive write]",
+        "bai WaterPressure = press=1.346 bar [Druck];sensor=ok [Fühlerstatus]"
+        " [ZZ=08, lastup=2026-12-31 12:06:31, active read]",
+    ],
+    # Nachgebildet, nicht mitgeschnitten: beide Varianten eines "r;w"-Registers
+    # mit Daten, und ein fremder Kreis, dessen Name 'sc' enthält.
+    "sc": [
+        "sc SolFlowRate = value=3.5 [ZZ=ec, lastup=2026-12-31 11:50:00, active read]",
+        "sc SolFlowRate = value=3.0 [ZZ=ec, lastup=2026-12-30 09:00:00, active write]",
+        "scan.08 SolFlowRate = value=1 [ZZ=08, lastup=2026-12-31 12:00:00, active read]",
+    ],
+}
+
 # Der Regler uebernimmt einen geschriebenen Wert sofort, der Cache von ebusd
 # nicht: 'find' liefert bis zum naechsten Poll weiter den alten Stand. Genau
 # daran ist die Betriebsart in der Oberflaeche zurueckgesprungen. Der Fake
@@ -202,6 +226,8 @@ async def _serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> 
                    f"poll: {len(poll_list)}", "update: 10",
                    *(INFO_ADDRESSES if scan_state[0] == "finished"
                      else INFO_ADDRESSES_SCANNING)]
+        elif cmd.startswith("find -d -vvv -c "):
+            out = UPDATES.get(cmd.split()[-1]) or ["ERR: element not found"]
         elif cmd.startswith("find -c "):
             # Einen Kreis, dessen CSV nicht geladen ist, kennt ebusd gar nicht
             # -- die Antwort ist dieselbe Fehlerzeile wie bei einem unbekannten
@@ -550,6 +576,66 @@ async def run() -> None:
     _, abgelaufen5 = ebusd.carry_forward(kessel, weg2, offen4, 2601.0, 600)
     check("Kessel wird aufgegeben", len(abgelaufen5) == 2 and not weg2["bai"],
           "nach 601 s werden die Entitäten 'unavailable'")
+
+    # Ein Gerät, das vom Bus verschwindet, dessen CSV ebusd aber geladen hat:
+    # 'find' liefert seine Werte weiter, nur werden sie nicht mehr jünger. Am
+    # 2026-09-10 stand die Flamme so 85 Minuten lang auf 'on'.
+    alter = await client.last_updates("bai")
+    check("Alter gelesen", alter["Flame"] == "2026-12-31 12:06:39", alter["Flame"])
+    check("Alter trotz Einheiten", len(alter) == 4 and alter["SetMode"] == "2026-12-31 12:07:22",
+          "auch bei der mitgehörten Sammelnachricht")
+    solar = await client.last_updates("sc")
+    check("Alter bei doppelten Namen", solar == {"SolFlowRate": "2026-12-31 11:50:00"},
+          "die jüngere Variante gilt, 'scan.08' zählt nicht zu 'sc'")
+
+    fristen = {("bai", "Flame"): 600, ("bai", "HcHours"): 2700, ("hc", "FlowTempDesired"): 600}
+
+    def abruf(flamme, stunden, zeiten, seen, stale, now):
+        """Ein Abruf: was bleibt übrig, was merkt sich der Koordinator?"""
+        data = {"bai": {"Flame": flamme, "HcHours": stunden, "Extra": "1"},
+                "hc": {"FlowTempDesired": "30"}}
+        seen, stale = ebusd.drop_stale(data, zeiten, seen, stale, fristen, now)
+        return data, seen, stale
+
+    def zeiten(bai: str, hc: str) -> dict[str, dict[str, str]]:
+        return {"bai": {"Flame": bai, "HcHours": bai, "Extra": bai},
+                "hc": {"FlowTempDesired": hc}}
+
+    data, seen, stale = abruf("on", "7769", zeiten("A", "A"), {}, {}, 0.0)
+    check("Erster Abruf", data["bai"]["Flame"] == "on" and not stale, "gilt als frisch")
+    data, seen, stale = abruf("on", "7769", zeiten("A", "B"), seen, stale, 600.0)
+    check("Innerhalb der Frist", data["bai"]["Flame"] == "on" and not stale, "600 s, noch gültig")
+    data, seen, stale = abruf("on", "7769", zeiten("A", "C"), seen, stale, 660.0)
+    check("Therme stromlos", "Flame" not in data["bai"] and stale == {"bai": {"Flame"}},
+          "Flamme nach elf statt 85 Minuten weg")
+    check("Frist je Stufe", data["bai"]["HcHours"] == "7769", "der Zähler hat 45 Minuten")
+    check("Regler unberührt", data["hc"]["FlowTempDesired"] == "30", "er antwortet weiter")
+    check("Ohne Frist kein Urteil", data["bai"]["Extra"] == "1", "nicht im Poll-Satz")
+
+    # Die Überbrückung darf den verworfenen Wert nicht zurückholen: sie sieht
+    # ihn in der Antwort von 'find' und hat nichts zu überbrücken.
+    vorher = data
+    roh = {"bai": {"Flame": "on", "HcHours": "7769"}, "hc": {"FlowTempDesired": "30"}}
+    luecken, _ = ebusd.carry_forward(vorher, roh, {}, 720.0, 600)
+    ebusd.drop_stale(roh, zeiten("A", "D"), seen, stale, fristen, 720.0)
+    check("Keine Überbrückung obendrauf", "Flame" not in roh["bai"]
+          and ("bai", "Flame") not in luecken, "bleibt weg")
+
+    # Einmal keine Auskunft über das Alter ist kein Lebenszeichen und kein Tod.
+    data, seen2, stale2 = abruf("on", "7769", {}, seen, stale, 5000.0)
+    check("Alter nicht lesbar", stale2 == stale and seen2 == seen
+          and "Flame" not in data["bai"] and data["hc"]["FlowTempDesired"] == "30",
+          "das letzte Urteil bleibt stehen")
+
+    data, seen, stale = abruf("on", "7769", zeiten("A", "E"), seen, stale, 2701.0)
+    check("Ganzes Gerät weg", stale == {"bai": {"Flame", "HcHours"}}, "nach 45 Minuten auch Zähler")
+    data, seen, stale = abruf("off", "7769", zeiten("B", "F"), seen, stale, 5100.0)
+    check("Gerät zurück", data["bai"]["Flame"] == "off" and not stale,
+          "mit der ersten neuen Antwort")
+    # Bei der Umstellung auf Winterzeit springt die Uhr von ebusd zurück.
+    data, seen, stale = abruf("off", "7769", zeiten("A", "A"), seen, stale, 5160.0)
+    check("Uhr springt zurück", not stale and seen[("bai", "Flame")] == ("A", 5160.0),
+          "jede Bewegung zählt, nicht die Richtung")
 
     # Ein Neustart von ebusd reisst die Verbindung ab. Der naechste Befehl muss
     # trotzdem durchkommen -- sonst faellt die ganze Integration aus, nur weil

@@ -35,7 +35,7 @@ _poll_spec.loader.exec_module(poll_module)
 poll_set = poll_module.POLL_SET
 poll_exempt = set(poll_module.POLL_EXEMPT)
 read_maxage = set(poll_module.READ_MAXAGE)
-read_heard = set(poll_module.READ_HEARD)
+read_heard = set(poll_module.READ_HEARD) | set(poll_module.READ_ACTIVE)
 
 # Plattform -> Modul. water_heater fehlt bewusst: seine Entität ist das
 # Hauptmerkmal des Geräts und trägt deshalb keinen eigenen Namen.
@@ -237,6 +237,9 @@ def main() -> int:
         check("Mitgehörtes nicht angemeldet",
               (poll | read_maxage).isdisjoint(read_heard),
               f"{len(read_heard)} Telegramme")
+        check("Selbst gelesen oder mitgehört",
+              set(poll_module.READ_HEARD).isdisjoint(poll_module.READ_ACTIVE),
+              f"{len(poll_module.READ_ACTIVE)} aktiv je Abruf")
         poll |= read_maxage | read_heard
         # Ein Register darf nur dann fehlen, wenn es in POLL_EXEMPT steht --
         # dort mit Grund, denn jede Ausnahme ist eine Entscheidung: schreibende
@@ -255,6 +258,19 @@ def main() -> int:
         for circuit, message in sorted(poll - used):
             check(f"{circuit}.{message}: wird gebraucht", False, "angemeldet, aber niemand liest es")
         check("kein Register auf Vorrat", not (poll - used), "Satz deckt sich mit dem Bedarf")
+
+        # Jedes gelesene Register braucht jemanden, der sein Alter begrenzt:
+        # eine Frist in STALE_LIMITS oder ein Höchstalter beim Lesen. Sonst
+        # friert seine Entität ein, wenn das Gerät vom Bus verschwindet.
+        # `mc RoomTempOffset` hat keinen Takt, an dem sich etwas messen ließe,
+        # und die beiden Fühler sind nicht angeschlossen (POLL_EXEMPT).
+        limits = set(poll_module.STALE_LIMITS)
+        ohne_frist = used - limits - read_maxage - read_heard
+        check("Alter überall begrenzt", ohne_frist <= {
+            ("mc", "RoomTempOffset"), ("sc", "Coll2Sensor"), ("sc", "Storage3Sensor3")},
+              f"{len(limits)} Fristen, ohne: {sorted(ohne_frist)}")
+        check("Keine doppelte Frist", limits.isdisjoint(read_maxage | read_heard),
+              "wer mit Höchstalter liest, braucht keine")
 
         # Wer aus einem fremden Kreis liest, darf dort nicht hineinschreiben:
         # der Schreibbefehl geht immer an `circuit`, der Lesewert kaeme aus

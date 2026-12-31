@@ -17,10 +17,19 @@ from .ebusd import (
     EbusdCommandError,
     EbusdError,
     carry_forward,
+    drop_stale,
     hex_text,
     parse_field,
 )
-from .poll import POLL_REGISTER_MAXAGE, POLL_SET, READ_HEARD, READ_INDEX, READ_MAXAGE
+from .poll import (
+    POLL_REGISTER_MAXAGE,
+    POLL_SET,
+    READ_ACTIVE,
+    READ_HEARD,
+    READ_INDEX,
+    READ_MAXAGE,
+    STALE_LIMITS,
+)
 
 # Nach einem Neustart oder Rescan von ebusd sind die Definitionen für einige
 # Minuten unvollständig. Lieber ein paar Mal nachfassen als eine Stunde lang
@@ -106,6 +115,10 @@ class AuromaticCoordinator(DataUpdateCoordinator[dict[str, dict[str, str]]]):
         self.participants: dict[str, dict[str, str]] = {}
         # Seit wann ein Register in der Antwort von ebusd fehlt.
         self._missing_since: dict[tuple[str, str], float] = {}
+        # Zeitpunkt der letzten Antwort je Register, und seit wann er gilt.
+        self._updates_seen: dict[tuple[str, str], tuple[str, float]] = {}
+        # Register, deren Wert als veraltet verworfen ist, je Kreis.
+        self._stale: dict[str, set[str]] = {}
         # Kreise, die schon einmal einen Wert geliefert haben. Taucht einer neu
         # darin auf, sind seine Scan-Daten noch nicht geholt.
         self._answered: set[str] = set()
@@ -442,6 +455,9 @@ class AuromaticCoordinator(DataUpdateCoordinator[dict[str, dict[str, str]]]):
         await self._read_heard(data)
         await self._read_outside_queue(data)
         self._bridge_gaps(data)
+        # Erst nach dem Überbrücken: carry_forward hielte ein verworfenes
+        # Register sonst für eine Lücke und trüge es weitere zehn Minuten.
+        await self._drop_stale(data)
         return data
 
     async def _read_heard(self, data: dict[str, dict[str, str]]) -> None:
@@ -452,9 +468,12 @@ class AuromaticCoordinator(DataUpdateCoordinator[dict[str, dict[str, str]]]):
         aus dem Zwischenspeicher, solange der Wert jung genug ist, und fragt
         sonst selbst. Kommt gar nichts, fällt das Register aus den Daten, und
         `_bridge_gaps` macht nach Ablauf der Frist `unavailable` daraus.
+
+        Denselben Weg nehmen die Register aus READ_ACTIVE. Sie fragt sonst
+        niemand ab, die Anfrage geht dort also jedes Mal auf den Bus.
         """
         stumm = False
-        for (circuit, message), maxage in READ_HEARD.items():
+        for (circuit, message), maxage in (READ_HEARD | READ_ACTIVE).items():
             if circuit in self._unknown_circuits:
                 continue
             value = None
@@ -542,6 +561,46 @@ class AuromaticCoordinator(DataUpdateCoordinator[dict[str, dict[str, str]]]):
                 "Teilnehmer antwortet nicht mehr.",
                 circuit, message, CARRY_FORWARD_LIMIT,
             )
+
+    async def _drop_stale(self, data: dict[str, dict[str, str]]) -> None:
+        """Eingefrorene Werte eines verschwundenen Geräts nicht weitergeben.
+
+        Gemeldet wird je Kreis einmal beim Ausfall und einmal, wenn alles
+        wieder da ist. Die Register laufen je nach Stufe nacheinander ab; für
+        jedes eine Warnung wären bei der Therme über zwanzig.
+        """
+        updates: dict[str, dict[str, str]] = {}
+        for circuit in CIRCUITS:
+            if circuit in self._unknown_circuits:
+                continue
+            try:
+                updates[circuit] = await self.client.last_updates(circuit)
+            except EbusdCommandError as err:
+                _LOGGER.debug("Alter der Werte von %s nicht lesbar: %s", circuit, err)
+            except EbusdError as err:
+                # Keine Verbindung: jeder weitere Versuch liefe in denselben
+                # Zeitablauf.
+                _LOGGER.debug("Alter der Werte nicht lesbar: %s", err)
+                break
+
+        before = self._stale
+        self._updates_seen, self._stale = drop_stale(
+            data, updates, self._updates_seen, before, STALE_LIMITS, time.monotonic()
+        )
+        for circuit in CIRCUITS:
+            old, new = before.get(circuit, set()), self._stale.get(circuit, set())
+            if new and not old:
+                _LOGGER.warning(
+                    "%s antwortet nicht mehr auf %s. Die zugehörigen Entitäten "
+                    "werden 'unavailable', weitere Register des Kreises können "
+                    "folgen -- entweder ist das Gerät stromlos oder vom Bus "
+                    "getrennt, oder ebusd fragt das Register nicht mehr ab.",
+                    circuit, ", ".join(sorted(new)),
+                )
+            elif old and not new:
+                _LOGGER.info("%s antwortet wieder vollständig", circuit)
+            elif new != old:
+                _LOGGER.debug("%s, veraltet: %s", circuit, ", ".join(sorted(new)))
 
     async def async_write(
         self,

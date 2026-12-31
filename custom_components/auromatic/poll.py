@@ -32,9 +32,9 @@ Daraus die drei Stufen unten:
 * `POLL_SETTING` (9) -- Sollwerte, Konfiguration und Zählerstände. Sie ändern
   sich selten, und niemand wartet auf sie.
 
-Mit 15 Registern auf 1, 5 auf 3 und 36 auf 9 ergeben sich 20,67 Anteile:
-bei `--pollinterval=3` (real 4 s) kommt ein Messwert rund alle 83 Sekunden an die
-Reihe, bei der Voreinstellung (real 6 s) alle 124 -- bei unveränderter Buslast gegenüber den 156
+Mit 14 Registern auf 1, 5 auf 3 und 36 auf 9 ergeben sich 19,67 Anteile:
+bei `--pollinterval=3` (real 4 s) kommt ein Messwert rund alle 79 Sekunden an die
+Reihe, bei der Voreinstellung (real 6 s) alle 118 -- bei unveränderter Buslast gegenüber den 156
 Nachrichten von vorher.
 
 Nachgemessen an einem vollen Tag (2026-09-02, 16 h Laufzeit, damals noch
@@ -91,6 +91,8 @@ Mit 0.3.8b4 fiel `hc Hc1PumpPort` heraus (Ausgang nicht belegt), Systemzustand,
 Ventil MA und Zirkulationspumpe stehen auf Stufe 3, das Warmwassersoll auf 9.
 `hc OperatingMode` und `sc SolCollPumpED1` werden mitgehört: 20,67 Anteile. Die Stufe 9 kommt nach der Anmeldung als Block an die Reihe, rund
 alle neun Runden -- wer den Takt misst, muss länger als eine halbe Stunde messen.
+
+Am 2026-12-31 ging `bai Flame` nach READ_ACTIVE: 19,67 Anteile.
 
 **Der Poll-Satz muss vollständig sein.** Steht ein Register hier nicht drin,
 holt ebusd es nicht mehr vom Bus, und `find` liefert bis in alle Ewigkeit den
@@ -200,6 +202,18 @@ READ_HEARD: Final[dict[tuple[str, str], int]] = {
     ("sc", "Status21"): 120,
 }
 
+# Zustände, die für die Warteschlange zu schnell wechseln: der Koordinator
+# liest sie bei jedem Abruf selbst, mit demselben Weg wie READ_HEARD. Anders
+# als dort geht jede Anfrage wirklich auf den Bus, bei 60 s Abrufabstand ein
+# Telegramm je Minute und Eintrag. Deshalb nur, was das wert ist.
+#
+# Die Flamme brennt an dieser Anlage oft nur rund eine Minute (2026-12-21:
+# alle fünf Minuten ein Lauf). In der Warteschlange war sie am 2026-12-31 bis
+# zu 165 s alt, einzelne Läufe fehlten also ganz.
+READ_ACTIVE: Final[dict[tuple[str, str], int]] = {
+    ("bai", "Flame"): 30,
+}
+
 # Register aus READ_MAXAGE, die im Master-Teil einen Index verlangen, und der
 # Platz, der gelesen wird. 0 ist der jüngste Eintrag des Ringpuffers.
 #
@@ -272,9 +286,7 @@ POLL_SET: Final[dict[str, dict[str, int]]] = {
         # Currenterror` trägt die Störungen der Regelung, `bai Currenterror`
         # die der Feuerungsautomatik. F.75 stand nur hier.
         "Currenterror": POLL_MEASURED,
-        # Der Brenner läuft in Schüben von Minuten. Auf Stufe 9 (21 Minuten)
-        # sähe man die meisten Zyklen gar nicht.
-        "Flame": POLL_MEASURED,
+        # `Flame` fehlt hier mit Absicht, siehe READ_ACTIVE.
         # Der Statuscode der Anzeige (S.xx). 31 heißt "kein Wärmebedarf".
         "Statenumber": POLL_SETTING,
         # Zählerstände. Sie ändern sich in Stunden, nicht in Minuten, und
@@ -414,4 +426,30 @@ POLL_SET: Final[dict[str, dict[str, int]]] = {
         "ServicePeriod": POLL_SETTING,
         # Die Ertragsstatistik steht in READ_MAXAGE, nicht hier.
     },
+}
+
+# Wie lange ein Register ohne neue Antwort bleiben darf, je Stufe in Sekunden.
+# Danach gilt sein Wert als verloren und die Entität wird `unavailable`, auch
+# wenn `find` ihn weiter ausgibt (siehe drop_stale in ebusd.py).
+#
+# Gemessen am 2026-12-31 über neun Minuten bei `--pollinterval=3`: höchstens
+# 177 s auf Stufe 1, 297 s auf Stufe 3 und 747 s auf Stufe 9. Die Fristen lassen
+# also rund drei Runden aus. Wer den Poll-Satz deutlich verlängert oder den
+# Takt von ebusd senkt, muss sie mitziehen.
+STALE_AFTER: Final[dict[int, int]] = {
+    POLL_MEASURED: 600,
+    POLL_CONTROL: 900,
+    POLL_SETTING: 2700,
+}
+
+# Die Frist je Register. READ_HEARD, READ_ACTIVE und READ_MAXAGE fehlen mit Absicht: die
+# holt der Koordinator mit eigenem Höchstalter. `mc RoomTempOffset` fehlt
+# ebenso, es hat keinen Takt -- der Wert ist so alt wie die letzte Bedienung.
+STALE_LIMITS: Final[dict[tuple[str, str], int]] = {
+    (circuit, message): STALE_AFTER[priority]
+    for circuit, messages in POLL_SET.items()
+    for message, priority in messages.items()
+} | {
+    # Nur mitgehört, das Bedienteil schickt es alle 10 s.
+    ("bai", "SetMode"): 600,
 }
